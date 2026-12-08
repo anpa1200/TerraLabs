@@ -43,11 +43,21 @@ If release fails or the host is still allocated, cleanup remains incomplete and 
 ## Retained resources and limits
 
 - Your source Windows BYOL or official AWS Server AMI and its original backing snapshots are retained. The selected Server AMI is recorded from Terraform state, including partial deployments, rather than from an editable form value. New deployments own their Dedicated Hosts and release them during destruction. A failed release prevents verified cleanup and can continue charges. Older deployments pinned to the supplied-host configuration continue to retain their external hosts; those hosts are listed explicitly and are not automatically imported or released.
-- The shared AWS connection, application database/worker volumes, deployment identity, redacted run history and non-secret inventory/report remain. Other deployments are untouched. A purged deployment cannot be redeployed; create a new deployment instead.
+- The shared AWS connection, application database/worker volumes, deployment identity, encrypted non-sensitive configuration for reuse, redacted run history and non-secret inventory/report remain. Other deployments are untouched. The original deployment stays closed. **Redeploy lab** opens its saved non-sensitive settings in a new deployment; passwords and Terraform state are not reused.
 - AWS Backup vaults, copies unlinked to the inventory or lab namespace, cross-region/account copies, exported evidence, local host/database backups, and provider audit/billing records are outside verification. Untagged resources that were never in state and have no recorded relationship cannot reliably be attributed to this lab.
 - This is point-in-time resource absence and logical file/database cleanup. It does **not** establish physical media sanitization or deletion of historical database pages, backups or third-party copies. A successful report should not be described as proof that every copy of the data has been erased.
 
 Known leftovers outside the saved Terraform plan are reported, not automatically deleted. This matters for snapshots or images created manually during investigation. Resolve them using the appropriate AWS/Terraform workflow, then verify again. Unsupported tagged services require an appropriate verification adapter before TerraLabs can produce an all-clear result for that scope.
+
+## Redeploy after cleanup
+
+After verified destruction and local purge, select **Redeploy lab** on the original deployment. The form reuses the cloud connection and saved non-sensitive Terraform inputs, including image profile, sizes, disks, retention, tags and placement. Re-enter passwords, review the current public IP allowlist, and let placement/quota checks complete. A saved zone is selected only when fresh AWS checks still allow it.
+
+**Save & generate plan** creates a new deployment ID with independent state and history, linked to the original. Review and explicitly apply that new plan to provision resources. The previous cleanup report remains available; the old state, guest data and generated credentials are not restored. Redeploy is blocked while cleanup is incomplete, local purge is unfinished or the source has an active job. Locally discarded, never-deployed configurations can also be reused.
+
+Reusable settings are captured at creation and stored encrypted in a separate additive database table. Terraform-declared sensitive variables are excluded. Existing deployments capture settings before cleanup only if their original declarations are available; unknown schemas are not used to guess which fields are secret. At form load, fields removed from the current catalog or newly marked sensitive are excluded again.
+
+The new deployment uses the **current catalog revision**, with a warning when it differs from the source. Review new defaults, validation and ownership rules. Older labs destroyed before this feature have already lost their inputs: the UI recovers only explicit region/image facts from the cleanup inventory and clearly identifies the remaining values as current defaults. It cannot reconstruct the old password or full configuration.
 
 ## AWS read permissions
 

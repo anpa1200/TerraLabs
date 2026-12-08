@@ -87,16 +87,31 @@ async function labDetails(id) {
 function field(label, input, description, required = false) {
   return $('div', {class: 'field'}, $('label', {for: input.id}, label, required ? $('span', {class: 'required', 'aria-hidden': true}, '*') : null), input, description ? $('small', {}, description) : null);
 }
-async function newDeployment(id) {
+async function newDeployment(id, sourceId = null) {
+  const version = viewVersion;
+  const seed = sourceId ? await api(`/deployments/${encodeURIComponent(sourceId)}/redeploy-configuration`) : null;
+  if (seed) id = seed.lab_id;
   const [labs, connections] = await Promise.all([api('/catalog'), api('/connections')]);
+  if (version !== viewVersion) return;
   const lab = labs.find(l => l.id === id); if (!lab) throw new Error('Configuration not found');
-  heading('NEW ENVIRONMENT', 'Configure your lab.', 'Inputs come directly from the Terraform configuration. Defaults are editable; required inputs are marked.');
+  if (seed && seed.revision !== lab.revision) throw new Error('The catalog changed. Reload this form to review the current configuration.');
+  heading(seed ? 'REDEPLOY ENVIRONMENT' : 'NEW ENVIRONMENT', seed ? 'Redeploy your lab.' : 'Configure your lab.', seed ? `Reuse settings from ${seed.source_name}. Review the configuration and enter new passwords before generating a new plan.` : 'Inputs come directly from the Terraform configuration. Defaults are editable; required inputs are marked.');
+  if (seed) {
+    app.append(notice('A new deployment with its own history', 'Non-sensitive settings are prefilled where available. Passwords, Terraform state and collected logs are not restored. Placement and quotas are checked again, and deployment starts only after you review and apply the new plan.'),
+      $('a', {class:'guide-context-link', href:`#deployment/${seed.source_deployment_id}`}, 'View original deployment →'));
+    seed.warnings.forEach(message => app.append(notice('Review before redeploying', message)));
+  }
   app.append($('a', {class: 'guide-context-link', href: `#lab/${lab.id}`}, 'View lab description & architecture →'));
   app.append($('div', {class: 'steps'}, $('span', {}, '01  Configure'), $('span', {}, '02  Check AWS & quotas'), $('span', {}, '03  Review plan'), $('span', {}, '04  Allocate host & deploy'), $('span', {}, '05  Verify telemetry')));
   if (!connections.length) { app.append(notice('Connect AWS first', 'Add credentials for your lab account before configuring a deployment.'), $('a', {class: 'button', href: '#connections'}, 'Add cloud connection →')); return; }
   const form = $('form');
   const name = $('input', {id: 'deployment-name', required: true, maxlength: 100, placeholder: 'e.g. Endpoint investigation 01'});
   const connection = $('select', {id: 'cloud-connection', required: true}, connections.map(c => $('option', {value: c.id}, `${c.name}${c.account ? ' · ' + c.account : ''}`)));
+  if (seed) {
+    name.value = `${seed.source_name.slice(0,88)} · redeploy`;
+    if (connections.some(c => c.id === seed.connection_id)) connection.value = seed.connection_id;
+    else { connection.prepend(new Option('Previous connection unavailable — choose a connection', '')); connection.value = ''; }
+  }
   form.append(panel($('h2', {}, 'Deployment'), $('div', {class: 'form-grid'}, field('Deployment name', name, 'A friendly name for this instance of the lab.', true), field('AWS connection', connection, 'Credentials are passed to the worker, not Terraform variables.', true))));
   const inputs = new Map();
   const groups = new Map();
@@ -131,6 +146,15 @@ async function newDeployment(id) {
       if ('default' in v) input.value = complex ? JSON.stringify(v.default, null, 2) : v.default;
       container = field(v.ui?.label || v.name, input, v.description, v.required);
     }
+    if (seed && !v.sensitive && !v.ui?.source && Object.hasOwn(seed.variables, v.name)) {
+      const saved = seed.variables[v.name];
+      if (input.type === 'checkbox') input.checked = saved === true;
+      else if (v.ui?.options) {
+        if (v.ui.options.some(o => String(o.value) === String(saved))) input.value = String(saved);
+        else if (custom) { input.value = '__custom__'; custom.value = saved; }
+        else { input.prepend(new Option('Saved choice unavailable — choose a value', '')); input.value = ''; v.needsChoice = true; }
+      } else input.value = ['string','number'].includes(v.type) ? (saved ?? '') : JSON.stringify(saved, null, 2);
+    }
     if (v.ui?.password_requirements) {
       const policy = v.ui.password_requirements;
       input.minLength = policy.min_length; input.maxLength = policy.max_length;
@@ -149,7 +173,7 @@ async function newDeployment(id) {
       checkPassword(); container.append(list);
     }
     if (v.ui?.auto_detect === 'public_ipv4') {
-      const status = $('small', {class: 'muted', role: 'status'}, 'Detecting your browser’s public IPv4 address…');
+      const status = $('small', {class: 'muted', role: 'status'}, input.value ? 'Saved address. Review it for your current network, or use “Use my public IP”.' : 'Detecting your browser’s public IPv4 address…');
       const detect = button('Use my public IP', () => detectIP(true), true);
       async function detectIP(force = false) {
         const original = input.value;
@@ -176,6 +200,7 @@ async function newDeployment(id) {
   groups.get('Windows image')?.push(imageNote);
   const preset = lab.capacity_presets?.length ? $('select', {id: 'capacity-preset'}, lab.capacity_presets.map(p => $('option', {value: p.id}, p.label)), $('option', {value: 'custom'}, 'Custom · Choose each capacity below')) : null;
   if (preset) {
+    preset.value = lab.capacity_presets.find(p => Object.entries(p.values).every(([key,value]) => String(valueOf(inputs.get(key))) === String(value)))?.id || 'custom';
     groups.get('Capacity')?.unshift(field('Capacity preset', preset, 'Presets set the VM sizes and disks below. Windows still incurs a whole Dedicated Host charge.', false));
     preset.addEventListener('change', () => {
       const selected = lab.capacity_presets.find(p => p.id === preset.value);
@@ -193,7 +218,7 @@ async function newDeployment(id) {
       const visible = !v.ui?.show_if || matches(v.ui.show_if);
       container.hidden = !visible;
       if (!v.ui?.source) input.disabled = !visible;
-      input.required = visible && Boolean(v.ui?.source || v.required || matches(v.ui?.required_if) || v.ui?.must_be_true || matches(v.ui?.must_be_true_if));
+      input.required = visible && Boolean(v.needsChoice || v.ui?.source || v.required || matches(v.ui?.required_if) || v.ui?.must_be_true || matches(v.ui?.must_be_true_if));
       if (custom) { custom.hidden = !visible || input.value !== '__custom__'; custom.disabled = custom.hidden; custom.required = !custom.hidden; }
       const label = container.querySelector('label'), marker = label?.querySelector('.required');
       const required = input.required || custom?.required;
@@ -212,9 +237,10 @@ async function newDeployment(id) {
   const submit = $('button', {class: 'button', type: 'submit'}, 'Save & generate plan →');
   let placement, quotaGate, submitting = false;
   const submissionState = () => { submit.disabled = submitting || Boolean(placement && !placement.valid()) || Boolean(quotaGate && !quotaGate.valid()); };
-  form.append(error, $('div', {class: 'actions'}, submit, $('a', {class: 'button secondary', href: '#catalog'}, 'Cancel')));
+  form.append(error, $('div', {class: 'actions'}, submit, $('a', {class: 'button secondary', href: seed ? `#deployment/${seed.source_deployment_id}` : '#catalog'}, 'Cancel')));
   form.addEventListener('submit', async e => {
     e.preventDefault();
+    if (submitting) return;
     if (placement && !placement.valid()) { error.textContent = 'Load AWS placement and choose an available region and zone before continuing.'; return; }
     if (quotaGate && !quotaGate.valid()) { error.textContent = 'Resolve the Dedicated Host and service quota checks before saving this lab.'; return; }
     submitting = true; submissionState(); error.textContent = '';
@@ -228,8 +254,9 @@ async function newDeployment(id) {
         else if (v.type === 'string') { if (value !== '' || input.required) variables[name] = value; }
         else if (input.value.trim()) variables[name] = JSON.parse(input.value);
       });
-      const d = await post('/deployments', {name: name.value, lab_id: lab.id, connection_id: connection.value, variables});
-      await post(`/deployments/${d.id}/jobs`, {operation: 'plan'});
+      const d = await post('/deployments', {name: name.value, lab_id: lab.id, connection_id: connection.value, variables, revision:lab.revision, ...(seed ? {source_deployment_id:seed.source_deployment_id} : {})});
+      try { await post(`/deployments/${d.id}/jobs`, {operation: 'plan'}); }
+      catch (e) { toast(`Deployment saved. Generate its plan from the details page. ${e.message}`); }
       location.hash = '#deployment/' + d.id;
     } catch (e) { error.textContent = e.message; } finally { submitting = false; submissionState(); }
   });
@@ -248,7 +275,7 @@ async function newDeployment(id) {
     const placementPanel = regionEntry.container.closest('.panel');
     placementPanel.append(status, refresh);
     regionEntry.input.setAttribute('aria-describedby', status.id); zoneEntry.input.setAttribute('aria-describedby', status.id);
-    placement = setupAwsPlacement({connection, region:regionEntry.input, zone:zoneEntry.input, defaultRegion:regionEntry.v.default, status, refresh, read:api,
+    placement = setupAwsPlacement({connection, region:regionEntry.input, zone:zoneEntry.input, defaultRegion:seed?.variables.aws_region ?? regionEntry.v.default, initialZone:seed?.variables.availability_zone, status, refresh, read:api,
       getTypes:() => {
         const windows = valueOf(inputs.get('windows_instance_type')), collector = valueOf(inputs.get('collector_instance_type'));
         return [windows,collector].every(value => /^[a-z][a-z0-9-]{1,31}\.[a-z0-9]{1,32}$/.test(value)) ? {windows_instance_type:windows,collector_instance_type:collector} : null;
@@ -309,6 +336,7 @@ async function deploymentPage(id, version, refresh) {
   const cloudActivity = d.cloud_activity_recorded;
   const externalHost = d.dedicated_host_ownership === 'external';
   heading('ENVIRONMENT / ' + d.id.slice(0,8).toUpperCase(), d.name, `Configuration ${d.lab_id} · Snapshot ${d.revision.slice(0,12)}`, badge(d.status));
+  if (d.redeploy?.source_deployment_id) app.append($('a', {class:'guide-context-link', href:`#deployment/${d.redeploy.source_deployment_id}`}, 'Redeployed from an earlier lab · View original →'));
   if (debug) app.append(renderRunFlow(debug, {$, panel, badge}));
   if (selected?.status === 'failed') {
     const failure = panel($('h2', {}, `${selected.operation} failed`), $('pre', {class: 'failure-message'}, debug.summary || 'No error details were recorded for this run.'), $('p', {}, debug.next_step),
@@ -324,6 +352,11 @@ async function deploymentPage(id, version, refresh) {
     if (operation.includes('destroy')) b.classList.add('danger'); actions.append(b);
   }
   app.append(actions);
+  if (d.redeploy?.available) {
+    const redeploy = button('Redeploy lab', () => { location.hash = `#redeploy/${d.id}`; });
+    redeploy.disabled = busy;
+    app.append(panel($('h2', {}, 'Build this lab again'), $('p', {}, d.redeploy.configuration_saved ? 'Reuse the saved non-sensitive configuration in a new deployment. Enter new passwords, review current placement and quotas, then generate and apply a fresh plan.' : 'The original inputs were removed before reusable settings were saved. Start from the available region/image details and review the remaining defaults.'), redeploy));
+  }
   if (!closed) app.append(renderPreparation(d, busy, operate));
   if (d.status === 'configuring') app.append(notice('Infrastructure exists; telemetry is being configured', 'Initialization can take several minutes. Check telemetry to read fresh Windows service status and Elasticsearch ingestion evidence.'));
   if (d.status === 'verifying_cleanup') app.append(notice('Destruction finished; verification is running', 'Checking AWS resource IDs, lab discovery scans and Terraform state before removing local deployment artifacts.'));
@@ -335,9 +368,9 @@ async function deploymentPage(id, version, refresh) {
   }
   const destruction = panel($('div', {class: 'cleanup-heading'}, $('div', {}, $('p', {class: 'eyebrow'}, 'DECOMMISSION ENVIRONMENT'), $('h2', {}, 'Destroy lab & verify cleanup')), badge(d.cleanup?.report?.status || 'not_checked')));
   destruction.classList.add('cleanup-panel');
-  destruction.append($('p', {class: 'muted'}, cloudActivity ? `Delete the lab VMs, disks and collected logs, networking, artifact bucket and lab credentials.${externalHost ? '' : ' Release this deployment’s Dedicated Host after Windows is terminated, and verify its release.'} After AWS checks pass, remove this deployment’s local Terraform files and stored input values.` : 'Remove saved inputs and work files for a lab with no recorded cloud deployment. This does not perform or certify an AWS cleanup.'));
+  destruction.append($('p', {class: 'muted'}, cloudActivity ? `Delete the lab VMs, disks and collected logs, networking, artifact bucket and lab credentials.${externalHost ? '' : ' Release this deployment’s Dedicated Host after Windows is terminated, and verify its release.'} After AWS checks pass, remove this deployment’s local Terraform files and secret inputs; non-sensitive settings remain available for redeployment.` : 'Remove saved inputs and work files for a lab with no recorded cloud deployment. This does not perform or certify an AWS cleanup.'));
   if (!cloudActivity && !closed) destruction.append(notice('This lab has not been deployed', 'No apply was requested through TerraLabs and no cloud resources were recorded. Cloud cleanup verification is not applicable. Discard removes local inputs and work files only; it is blocked if the worker finds Terraform state or a backup.'));
-  destruction.append($('div', {class: 'cleanup-retained'}, $('strong', {}, 'Retained outside the lab’s ownership'), $('p', {}, `${externalHost ? 'Your supplied Dedicated Host remains allocated and may continue billing. ' : ''}The source ${d.windows_profile === 'windows-server-2025' ? 'AWS' : 'BYOL'} AMI and its original snapshots; the shared AWS connection; redacted run history and the cleanup report. External backups and exported evidence are outside verification.`)));
+  destruction.append($('div', {class: 'cleanup-retained'}, $('strong', {}, 'Retained outside the lab’s ownership'), $('p', {}, `${externalHost ? 'Your supplied Dedicated Host remains allocated and may continue billing. ' : ''}The source ${d.windows_profile === 'windows-server-2025' ? 'AWS' : 'BYOL'} AMI and its original snapshots; the shared AWS connection; non-sensitive settings for redeployment; redacted run history and the cleanup report. Passwords are not retained in reusable settings. External backups and exported evidence are outside verification.`)));
   if (d.cleanup?.retained?.length) destruction.append(table(['Retained resource', 'Identifier', 'Reason'], d.cleanup.retained.map(r => [r.kind, $('code', {}, r.id), r.reason])));
   const destroyActions = $('div', {class: 'actions'});
   const planDestroy = button('Destroy lab', () => operate('destroy-plan'), true);
@@ -382,7 +415,7 @@ async function deploymentPage(id, version, refresh) {
     destruction.append(release);
   }
   if (report?.status === 'not_deployed') {
-    destruction.append($('h3', {}, 'Undeployed lab discarded'), $('p', {}, 'Local deployment files and stored inputs were removed. Cloud cleanup verification was not applicable.'), $('p', {class: 'muted'}, report.evidence),
+    destruction.append($('h3', {}, 'Undeployed lab discarded'), $('p', {}, 'Local deployment files and secret inputs were removed. Reusable non-sensitive settings remain when available. Cloud cleanup verification was not applicable.'), $('p', {class: 'muted'}, report.evidence),
       button('Download cleanup report', () => downloadJSON(`terralabs-cleanup-${d.id}.json`, report), true));
   } else if (report && Object.keys(report).length && cloudActivity) {
     destruction.append($('h3', {}, report.verified && report.local_artifacts === 'removed' ? 'Cleanup verified for the recorded scope' : 'Cleanup not fully verified'));
@@ -507,9 +540,9 @@ async function route(refresh = false) {
   const version = ++viewVersion;
   if (!token) { login(); return; }
   const [page, id] = (location.hash.slice(1) || 'catalog').split('/');
-  const navPage = ['new','lab','deployment'].includes(page) ? (page === 'deployment' ? 'deployments' : 'catalog') : page;
+  const navPage = ['new','lab','deployment','redeploy'].includes(page) ? (['deployment','redeploy'].includes(page) ? 'deployments' : 'catalog') : page;
   document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === navPage));
-  document.querySelector('#breadcrumb').textContent = ({catalog:'Configurations', lab:'Lab details', deployments:'Deployed labs', connections:'Cloud connections', new:'Configure deployment', deployment:'Deployment details'})[page] || 'Configurations';
+  document.querySelector('#breadcrumb').textContent = ({catalog:'Configurations', lab:'Lab details', deployments:'Deployed labs', connections:'Cloud connections', new:'Configure deployment', redeploy:'Redeploy lab', deployment:'Deployment details'})[page] || 'Configurations';
   const preserve = refresh && page === 'deployment';
   const scroll = window.scrollY;
   const focus = document.activeElement?.id;
@@ -518,6 +551,7 @@ async function route(refresh = false) {
   try {
     if (page === 'lab') await labDetails(id);
     else if (page === 'new') await newDeployment(id);
+    else if (page === 'redeploy') await newDeployment(null, id);
     else if (page === 'deployment') await deploymentPage(id, version, preserve);
     else if (page === 'deployments') await deployments();
     else if (page === 'connections') await connectionPage(id);

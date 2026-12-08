@@ -14,9 +14,20 @@ from sqlalchemy.exc import IntegrityError
 
 from app import config
 from app.catalog import get_catalog, get_lab, validate_variables
-from app.db import Cleanup, Connection, Deployment, Event, Job, RunContext, Session, initialize
+from app.db import (
+    Cleanup,
+    Connection,
+    Deployment,
+    Event,
+    Job,
+    RedeployConfiguration,
+    RunContext,
+    Session,
+    initialize,
+)
 from app.diagnostics import cloud_evidence, run_debug
 from app.security import Redactor, authenticate, decrypt, encrypt
+from app.redeploy import can_redeploy, configuration_for_redeploy, remember_configuration
 from app.placement import AccountMismatch, discover_placement
 from app.configuration import (
     REGION_PATTERN,
@@ -234,6 +245,8 @@ class DeploymentInput(BaseModel):
     lab_id: str
     connection_id: str
     variables: dict = Field(default_factory=dict)
+    source_deployment_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    revision: str | None = None
 
 
 @app.post("/api/deployments", dependencies=[Depends(authenticate)], status_code=201)
@@ -244,6 +257,14 @@ def create_deployment(body: DeploymentInput):
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     with Session.begin() as s:
+        if body.revision is not None and body.revision != lab["revision"]:
+            raise HTTPException(
+                409, "The catalog changed. Reload the configuration form and review it again."
+            )
+        if body.source_deployment_id:
+            source = redeploy_source(s, body.source_deployment_id)
+            if source.lab_id != body.lab_id:
+                raise HTTPException(422, "Redeployment must use the original lab configuration.")
         if not s.get(Connection, body.connection_id):
             raise HTTPException(422, "Select a cloud connection")
         d = Deployment(
@@ -255,7 +276,32 @@ def create_deployment(body: DeploymentInput):
         )
         s.add(d)
         s.flush()
+        remember_configuration(s, d, lab=lab, source_id=body.source_deployment_id)
         return {"id": d.id}
+
+
+def redeploy_source(session, deployment_id):
+    source = session.get(Deployment, deployment_id)
+    if not source:
+        raise HTTPException(404, "Deployment not found")
+    if not can_redeploy(source, session.get(Cleanup, source.id)):
+        raise HTTPException(409, "Finish destruction and verify cleanup before redeploying this lab.")
+    if session.scalar(
+        select(Job.id).where(Job.deployment_id == source.id, Job.status.in_(["queued", "running"]))
+    ):
+        raise HTTPException(409, "Wait for the original lab's active operation to finish before redeploying.")
+    return source
+
+
+@app.get("/api/deployments/{deployment_id}/redeploy-configuration", dependencies=[Depends(authenticate)])
+def redeploy_configuration(deployment_id: str):
+    with Session() as s:
+        source = redeploy_source(s, deployment_id)
+        try:
+            lab = get_lab(source.lab_id)
+        except ValueError:
+            raise HTTPException(409, "This lab configuration is no longer in the catalog.") from None
+        return configuration_for_redeploy(s, source, s.get(Cleanup, source.id), lab)
 
 
 def serialize_deployment(d):
@@ -290,6 +336,12 @@ def deployment(deployment_id: str):
             raise HTTPException(404, "Deployment not found")
         result = serialize_deployment(d)
         cleanup = s.get(Cleanup, d.id)
+        reusable = s.get(RedeployConfiguration, d.id)
+        result["redeploy"] = {
+            "available": can_redeploy(d, cleanup),
+            "configuration_saved": reusable is not None,
+            "source_deployment_id": reusable.source_deployment_id if reusable else None,
+        }
         result["cloud_activity_recorded"] = cloud_evidence(s, d, cleanup)
         if d.lab_id == "windows-standalone-aws":
             result["windows_profile"] = (

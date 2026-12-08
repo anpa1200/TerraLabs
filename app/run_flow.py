@@ -50,7 +50,7 @@ STEPS = {
     ),
     "purge": (
         "Remove local deployment files",
-        "Remove this lab's working files and stored inputs after the required checks pass.",
+        "Remove this lab's working files and secret inputs after checks pass; retain non-sensitive settings for redeployment.",
     ),
     "telemetry": (
         "Check Windows and log delivery",

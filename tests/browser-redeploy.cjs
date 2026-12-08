@@ -1,0 +1,100 @@
+// Disposable preview only: fake credentials, mocked placement/quotas, and NO worker.
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const {execFileSync} = require('node:child_process');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+const token = fs.readFileSync(path.join(root,'.env'),'utf8').match(/^LAB_ADMIN_TOKEN=(.+)$/m)[1];
+const origin = 'http://127.0.0.1:18088';
+const output = path.join(root,'test-results');
+async function api(route, body) {
+  const response = await fetch(origin+'/api'+route,{method:body ? 'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body ? {body:JSON.stringify(body)}:{})});
+  assert.ok(response.ok, `${route}: ${response.status}`); return response.json();
+}
+(async () => {
+  const connection = await api('/connections',{name:'Redeploy fixture; fake credentials',access_key_id:'A'.repeat(20),secret_access_key:'s'.repeat(40)});
+  const variables = {windows_profile:'windows-server-2025',aws_region:'us-east-1',availability_zone:'us-east-1b',admin_allowed_cidr:'203.0.113.77/32',windows_admin_password:'Original-Fixture-Only!123',windows_instance_type:'m6i.xlarge',collector_instance_type:'m6i.2xlarge',windows_disk_gb:150,collector_disk_gb:750,log_retention_days:14,windows_admin_username:'reuser',tags:{Purpose:'redeploy-fixture',Batch:'blue'}};
+  const source = await api('/deployments',{name:'Redeploy browser fixture',lab_id:'windows-standalone-aws',connection_id:connection.id,variables});
+  const fixture = phase => execFileSync('docker',['exec','terralabs-cleanup-preview','python','-m','tests.redeploy_browser_fixture',source.id,phase],{stdio:'pipe'});
+  fixture('incomplete');
+  const browser = await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE || undefined,args:['--no-sandbox']});
+  try {
+    const page = await browser.newPage({viewport:{width:1440,height:1040}});
+    const errors=[];let allowSavedZone=true, ipCalls=0, placementReads=0;
+    page.on('pageerror',e=>errors.push(e.message));
+    await require('./configuration-quota-browser-mock.cjs')(page);
+    await page.route('https://api.ipify.org/**',route=>{ipCalls++;return route.fulfill({json:{ip:'203.0.113.88'}});});
+    await page.route('**/api/connections/*/placement*',route=>{
+      placementReads++;
+      const region=new URL(route.request().url()).searchParams.get('region');
+      return route.fulfill({json:{account:'123456789012',checked_at:new Date().toISOString(),regions:[{name:'us-east-1',opt_in_status:'opt-in-not-required'}],region,excluded_regions:0,excluded_zones:0,zones:region ? [{name:'us-east-1a',id:'use1-az4',compatible:true},{name:'us-east-1b',id:'use1-az1',compatible:allowSavedZone}]:[]}});
+    });
+    await page.goto(origin+'/#deployment/'+source.id);
+    await page.getByLabel('Administrator token').fill(token);
+    await page.getByRole('button',{name:'Unlock workspace'}).click();
+    await page.getByRole('heading',{name:'Redeploy browser fixture',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Redeploy lab',exact:true}).count(),0);
+    fixture('verified'); await page.reload();
+    await page.getByRole('button',{name:'Redeploy lab',exact:true}).click();
+    await page.getByRole('heading',{name:'Redeploy your lab.',exact:true}).waitFor();
+    await page.waitForFunction(()=>document.querySelector('#var-availability_zone')?.value==='us-east-1b');
+    assert.ok(placementReads>=2);
+    assert.equal(await page.locator('#cloud-connection').inputValue(),connection.id);
+    assert.equal(await page.locator('#var-windows_profile').inputValue(),'windows-server-2025');
+    assert.equal(await page.locator('#var-windows_admin_password').inputValue(),'');
+    assert.equal(await page.locator('#var-windows_admin_username').inputValue(),'reuser');
+    assert.equal(await page.locator('#var-windows_instance_type').inputValue(),'m6i.xlarge');
+    assert.equal(await page.locator('#var-collector_disk_gb').inputValue(),'__custom__');
+    assert.equal(await page.locator('#var-collector_disk_gb-custom').inputValue(),'750');
+    assert.equal(await page.locator('#capacity-preset').inputValue(),'custom');
+    assert.equal(await page.locator('#var-log_retention_days').inputValue(),'14');
+    assert.deepEqual(JSON.parse(await page.locator('#var-tags').inputValue()),variables.tags);
+    assert.equal(await page.locator('#var-admin_allowed_cidr').inputValue(),variables.admin_allowed_cidr);
+    assert.equal(ipCalls,0);
+    assert.ok(await page.locator('#var-windows_ami_id').isHidden());
+    assert.ok(await page.locator('#var-windows_admin_password').evaluate(el=>!el.checkValidity()));
+    const countBefore=(await api('/deployments')).length;
+    await page.getByRole('link',{name:'Cancel',exact:true}).click();
+    await page.getByRole('heading',{name:'Redeploy browser fixture',exact:true}).waitFor();
+    assert.equal((await api('/deployments')).length,countBefore);
+    // Unsupported saved zone stays unselected and blocks submission.
+    allowSavedZone=false;
+    await page.getByRole('button',{name:'Redeploy lab',exact:true}).click();
+    await page.getByText('The saved zone is unavailable',{exact:false}).waitFor();
+    assert.equal(await page.locator('#var-availability_zone').inputValue(),'');
+    assert.ok(await page.getByRole('button',{name:'Save & generate plan'}).isDisabled());
+    await page.locator('#var-availability_zone').selectOption('us-east-1a');
+    await page.locator('#var-windows_admin_password').fill('Replacement-Fixture-Only!234');
+    await page.locator('#deployment-name').fill('Redeployed browser child');
+    await page.getByRole('button',{name:'Use my public IP',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('#var-admin_allowed_cidr').value==='203.0.113.88/32');
+    await page.screenshot({path:path.join(output,'redeploy-desktop.png'),fullPage:true});
+    await page.setViewportSize({width:390,height:844});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.screenshot({path:path.join(output,'redeploy-mobile.png'),fullPage:true});
+    const [request]=await Promise.all([page.waitForRequest(r=>r.url().endsWith('/api/deployments')&&r.method()==='POST'),page.getByRole('button',{name:'Save & generate plan'}).click()]);
+    const submitted=request.postDataJSON();
+    assert.equal(submitted.source_deployment_id,source.id);
+    assert.equal(submitted.variables.availability_zone,'us-east-1a');
+    assert.equal(submitted.variables.collector_disk_gb,750);
+    assert.equal(submitted.variables.windows_admin_password,'Replacement-Fixture-Only!234');
+    await page.getByRole('heading',{name:'Redeployed browser child',exact:true}).waitFor();
+    await page.getByRole('link',{name:'Redeployed from an earlier lab · View original →'}).waitFor();
+    const childId=new URL(page.url()).hash.split('/')[1];
+    assert.notEqual(childId,source.id);
+    const child=await api('/deployments/'+childId), original=await api('/deployments/'+source.id);
+    assert.equal(child.jobs.length,1);assert.equal(child.jobs[0].operation,'plan');assert.equal(child.jobs[0].status,'queued');
+    assert.equal(original.status,'cleanup_verified');assert.equal(original.cleanup.report.verified,true);
+    // Pre-feature cleanup is explicit about missing original settings.
+    fixture('legacy'); allowSavedZone=true;
+    await page.goto(origin+'/#redeploy/'+source.id);
+    await page.getByText('The old password and full configuration cannot be recovered.',{exact:false}).waitFor();
+    assert.equal(await page.locator('#var-windows_profile').inputValue(),'windows-server-2025');
+    assert.equal(await page.locator('#var-collector_disk_gb').inputValue(),'200');
+    assert.equal(await page.locator('#var-windows_admin_password').inputValue(),'');
+    assert.deepEqual(errors,[]);
+    fs.writeFileSync(path.join(output,'browser-redeploy.json'),JSON.stringify({result:'passed',scope:'Disposable SQLite UI; fake credentials; mocked AWS discovery; no worker',checks:['incomplete cleanup blocks redeploy','password not reused','custom sizing and structured inputs preserved','saved IP preserved','fresh zone validation','unavailable saved zone blocks submission','cancel creates no lab','desktop and mobile layout','fresh deployment and plan only','source cleanup preserved','lineage link','legacy missing-settings warning','no JavaScript errors']},null,2));
+    console.log('PASS: redeploy form, fresh placement, secret re-entry, new deployment, legacy fallback, desktop/mobile.');
+  } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

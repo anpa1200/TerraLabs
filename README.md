@@ -37,6 +37,7 @@ The first lab creates **one standalone Windows endpoint, one deployment-owned AW
 | Reviewable plans | Applies the saved plan with digest checks and Terraform locking. Every deployment retains its own configuration snapshot, state, and run history. |
 | Observable runs | Shows steps, elapsed time, resource activity, diagnostic locations, errors, and downloadable redacted reports. |
 | Telemetry readiness | Checks endpoint protection/services, fresh status reports, events reaching Elasticsearch, and baseline dashboard availability. |
+| Redeploy after destruction | Reopens saved non-sensitive settings with fresh placement/quota checks and new passwords, then creates a separate deployment and plan. |
 | Verified cleanup | Destroys managed resources, releases the lab-owned host, checks recorded AWS resources independently, and purges deployment files only after verification. |
 
 The current application is a **single-administrator, single-host workspace**. AWS is the implemented provider. Azure, GCP, Active Directory domain labs, Entra identity profiles, multi-user RBAC, distributed workers, cost estimates, and scheduled expiry are future extension work.
@@ -285,11 +286,19 @@ Export any events or evidence you want to keep before destruction; the collector
 
 The checks cover recorded instances, the host, disks, networking, artifacts, credentials, and discoverable lab snapshots/images, including relevant Recycle Bin records. An empty state file alone is insufficient. Access denial, throttling, unknown resources, or an unreleased host keep cleanup incomplete.
 
-**Retained:** the source AMI and its original snapshots, the shared cloud connection, local management services/volumes, and redacted operation history and cleanup inventory. Older snapshots that use an externally supplied host retain that host. Detailed ownership and exclusions are in [cleanup scope and recovery](docs/cleanup.md).
+**Retained:** the source AMI and its original snapshots, the shared cloud connection, local management services/volumes, encrypted non-sensitive settings for redeployment, and redacted operation history and cleanup inventory. Older snapshots that use an externally supplied host retain that host. Detailed ownership and exclusions are in [cleanup scope and recovery](docs/cleanup.md).
 
 Verification establishes point-in-time logical cleanup of the recorded lab scope. It does not establish physical disk sanitization, deletion of external backups, or an account-wide wipe. Verification reads AWS; deletion retries require a new destroy plan. Recovery state remains when cloud cleanup is incomplete.
 
 For a configuration that never reached apply, **Discard undeployed lab** removes local files only after the worker confirms there was no apply/destroy request, cloud inventory, or Terraform state. This is not a cloud cleanup result.
+
+### Redeploy the same configuration
+
+After cleanup is verified, select **Redeploy lab** on the original deployment. Review the prefilled settings, re-enter passwords, and check your current public IP allowlist. Region, zone compatibility and quotas are refreshed; the previous zone is restored only if it is still eligible.
+
+**Save & generate plan** creates a new deployment with independent Terraform state, credentials and history. Review and apply the new plan explicitly. The original deployment remains closed with its cleanup evidence intact. The current catalog revision is used; a changed revision is disclosed before saving.
+
+Non-sensitive settings are retained encrypted separately from the purged state and secret inputs. Labs destroyed before this feature can recover only the explicit region/image details still present in cleanup history; the form warns that other fields use current defaults. See [redeployment and retention details](docs/cleanup.md#redeploy-after-cleanup).
 
 ## Operations and troubleshooting
 

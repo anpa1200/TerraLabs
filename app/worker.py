@@ -21,6 +21,7 @@ from app.catalog import catalog_revision, get_catalog, ignore_catalog_files
 from app.db import Cleanup, Connection, Deployment, Event, Job, RunContext, Session, initialize, now
 from app.security import Redactor, decrypt, encrypt
 from app.cleanup import capture_inventory, discover, purge_workspace, verify_cleanup
+from app.redeploy import remember_configuration
 from app.diagnostics import cloud_evidence
 from app.capacity import check_capacity, request_increase, state_inventory
 
@@ -306,6 +307,7 @@ def finish_cleanup(deployment_id, job_id, session, inventory, state, base, attem
         with Session.begin() as s:
             record = s.get(Cleanup, deployment_id)
             record.inventory, record.report = inventory, report
+            remember_configuration(s, s.get(Deployment, deployment_id), snapshot=base / "catalog")
         try:
             purge_workspace(base, config.DATA)
             report.update(status="verified", local_artifacts="removed", verified_at=now().isoformat())
@@ -322,7 +324,7 @@ def finish_cleanup(deployment_id, job_id, session, inventory, state, base, attem
                 )
             emit(
                 job_id,
-                "Cleanup verified for the recorded lab scope, including deployment-owned hosts. Local deployment files and stored inputs removed; explicitly retained resources and the shared connection remain.",
+                "Cleanup verified for the recorded lab scope, including deployment-owned hosts. Local deployment files and secret inputs removed; reusable non-sensitive settings, explicitly retained resources and the shared connection remain.",
             )
             workflow_update(job_id, "cleanup_verified", cleanup=report)
             return True
@@ -548,6 +550,8 @@ def discard_undeployed(deployment_id, job_id, base):
             "Terraform state or a state backup exists. Local discard is blocked; inspect and restore state before cleanup."
         )
     run_flow.begin(job_id, "purge")
+    with Session.begin() as s:
+        remember_configuration(s, s.get(Deployment, deployment_id), snapshot=base / "catalog")
     purge_workspace(base, config.DATA)
     report = {
         "status": "not_deployed",
@@ -571,7 +575,7 @@ def discard_undeployed(deployment_id, job_id, base):
         record.report, record.purged, record.updated_at = report, True, now()
     emit(
         job_id,
-        "Undeployed lab discarded: local files and stored inputs removed. No AWS calls were made; cloud cleanup verification is not applicable.",
+        "Undeployed lab discarded: local files and secret inputs removed; reusable non-sensitive settings retained when available. No AWS calls were made; cloud cleanup verification is not applicable.",
     )
 
 

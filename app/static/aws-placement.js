@@ -1,5 +1,5 @@
 // Account-specific placement; stale responses never restore a previous connection/region.
-export function setupAwsPlacement({connection, region, zone, defaultRegion, status, refresh, read, changed, getTypes = () => ({}), typeControls = []}) {
+export function setupAwsPlacement({connection, region, zone, defaultRegion, initialZone, status, refresh, read, changed, getTypes = () => ({}), typeControls = []}) {
   let sequence = 0, ready = false, verifiedConnection = '', verifiedRegion = '', verifiedTypes = '', lastTypes = '', zoneNames = new Set();
   let typeTimer;
   const placeholder = (select, text) => {
@@ -7,6 +7,7 @@ export function setupAwsPlacement({connection, region, zone, defaultRegion, stat
   };
   const hints = document.createElement('div'); hints.className = 'placement-hints'; status.after(hints);
   const typeKey = () => JSON.stringify(getTypes());
+  let restore = initialZone ? {connection:connection.value, region:defaultRegion, zone:initialZone, types:typeKey()} : null;
   const notify = () => changed();
   const valid = () => ready && connection.value === verifiedConnection && region.value === verifiedRegion && zoneNames.has(zone.value) && verifiedTypes === typeKey();
   function resetZones(text = 'Select a region first') {
@@ -32,8 +33,12 @@ export function setupAwsPlacement({connection, region, zone, defaultRegion, stat
         option.disabled = z.compatible === false; return option;
       }));
       zone.disabled = !zoneNames.size;
+      const savedZone = restore && restore.connection === connectionId && restore.region === regionName && restore.types === requestedTypes ? restore.zone : null;
+      if (savedZone && zoneNames.has(savedZone)) zone.value = savedZone;
+      restore = null;
       verifiedConnection = connectionId; verifiedRegion = regionName; verifiedTypes = requestedTypes; ready = true;
       status.textContent = `Account ${result.account} · ${regionName} · ${result.zones.length} standard zones · Checked ${new Date(result.checked_at).toLocaleString()}. ${result.excluded_zones ? `${result.excluded_zones} unavailable or unsupported zones excluded. ` : ''}Choose a zone using the support and capacity information below.`;
+      if (savedZone) status.textContent += zone.value ? ' Saved zone restored after fresh compatibility checks.' : ' The saved zone is unavailable for these instance types. Choose another zone.';
       if (result.instance_types) {
         const summary = document.createElement('p'); summary.className = 'muted';
         summary.textContent = `${zoneNames.size} zones support both ${result.instance_types.windows} (Windows / Dedicated Host) and ${result.instance_types.collector} (ELK). Unsupported zones are disabled. Regional quotas are checked below.`; hints.append(summary);
@@ -63,6 +68,7 @@ export function setupAwsPlacement({connection, region, zone, defaultRegion, stat
     const request = ++sequence, connectionId = connection.value;
     resetZones(); placeholder(region, 'Loading enabled regions…');
     status.className = 'muted'; status.textContent = 'Checking the selected AWS account and enabled regions…'; refresh.disabled = true;
+    if (!connectionId) { status.textContent = 'Choose a cloud connection to check placement.'; refresh.disabled = false; return; }
     try {
       const result = await read(`/connections/${encodeURIComponent(connectionId)}/placement`);
       if (request !== sequence || !region.isConnected) return;
@@ -76,12 +82,13 @@ export function setupAwsPlacement({connection, region, zone, defaultRegion, stat
       placeholder(region, 'Region lookup failed — retry'); status.className = 'inline-error'; status.textContent = error.message;
     } finally { if (request === sequence) { refresh.disabled = false; notify(); } }
   }
-  connection.addEventListener('change', () => regions());
-  region.addEventListener('change', zones);
+  connection.addEventListener('change', () => { restore = null; regions(); });
+  region.addEventListener('change', () => { restore = null; zones(); });
   zone.addEventListener('change', notify);
-  refresh.addEventListener('click', () => regions(region.value));
+  refresh.addEventListener('click', () => { restore = null; regions(region.value); });
   function typesChanged() {
     const key = typeKey(); if (key === lastTypes) return; lastTypes = key;
+    restore = null;
     clearTimeout(typeTimer);
     if (region.value && !region.disabled) {
       ++sequence; resetZones('Checking updated instance types…'); refresh.disabled = true;

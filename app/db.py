@@ -76,6 +76,16 @@ class Cleanup(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class RedeployConfiguration(Base):
+    """Non-sensitive settings retained independently of destroyed state and secrets."""
+
+    __tablename__ = "redeploy_configurations"
+    deployment_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    variables: Mapped[str] = mapped_column(Text)
+    source_deployment_id: Mapped[str | None] = mapped_column(String(32), default=None)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class RunContext(Base):
     """Additive workflow metadata; existing deployments and state stay intact."""
 

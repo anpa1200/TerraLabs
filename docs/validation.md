@@ -66,6 +66,15 @@ Following the user's cleanup request, the Windows endpoint and collector were te
 
 A transient S3 deletion conflict was resolved with a fresh destroy plan before the final verification. The source AMI and its original snapshot, application source, local management services, shared cloud connection and operation history were retained. The detailed resource inventory and cleanup evidence remain in the ignored local `test-results/` directory. These checks establish logical deletion within the recorded lab scope, not an account-wide inventory or physical media sanitization.
 
+## Redeploy after cleanup (2026-12-08)
+
+- **204 application tests passed**, including saved configuration without sensitive variables, independent deployment identity/state, fresh password validation, current-catalog revision checks, cleanup/purge/active-job guards, preservation during local discard, legacy fallback and unknown-schema handling. One existing upstream Starlette/httpx deprecation warning remains. Python lint and JavaScript syntax checks passed.
+- The dedicated redeploy browser test passed on desktop and a 390-pixel mobile viewport. It checked custom sizes, structured tags, saved access rules, password re-entry, fresh zone checks, rejection of an unavailable saved zone, cancellation without creation, a separate new deployment with only a plan queued, source-history preservation and warnings for old purges. Screenshots were visually inspected. AWS discovery was mocked and the disposable UI had no worker.
+- Existing image/capacity/IP, placement, placement-capacity and cleanup browser regression suites passed. Their deployment/destroy jobs were fixtures with no worker; no AWS resources were allocated or deleted. The disposable preview container was removed afterward.
+- Both local service images were rebuilt and activated under a database job-table barrier after confirming zero active jobs. All five existing deployment records, statuses and input blobs were preserved. The additive configuration table was created without altering old deployment tables.
+- Live local UI readback verified the enabled **Redeploy lab** button, old-configuration warnings, omitted secret values in the reusable-configuration response, the served JavaScript and mobile layout. The verification used GET requests only, left the job count unchanged and found zero active jobs. No new lab, plan or AWS operation was submitted. Detailed evidence remains in ignored `test-results/browser-redeploy.json`, `redeploy-rollout.json` and `redeploy-live.json`.
+- This validates the application workflow and local rollout. It does not establish a new cloud deployment, guest bootstrap or telemetry run. Labs purged before reusable configuration was captured cannot recover their complete old inputs; only explicit inventory facts are reused.
+
 ## Not established locally
 
 - Dedicated Host capacity in other regions/zones or future allocations; Test_05 allocation in us-east-1b was successful.

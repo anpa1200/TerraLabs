@@ -58,7 +58,7 @@ LIMITS = [
     "Point-in-time AWS API evidence for recorded IDs and the lab namespace in the recorded account/region; not physical media sanitization.",
     "Deployment-owned Dedicated Hosts must be released. Source AWS/BYOL images and original snapshots, plus explicitly retained hosts from older deployments, remain.",
     "AWS Backup vaults, unlinked or cross-region/account copies, exported evidence, host/database backups and provider audit/billing records are outside this check.",
-    "The shared AWS connection, application volumes, redacted run history and non-secret cleanup inventory/report are retained.",
+    "The shared AWS connection, application volumes, reusable non-sensitive configuration, redacted run history and non-secret cleanup inventory/report are retained.",
 ]
 
 

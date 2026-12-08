@@ -13,7 +13,7 @@ from botocore.stub import Stubber
 
 from app import cleanup, config, worker
 from app.catalog import get_catalog
-from app.db import Cleanup, Connection, Deployment, Job, RunContext, Session
+from app.db import Cleanup, Connection, Deployment, Job, RedeployConfiguration, RunContext, Session
 from app.security import decrypt
 
 ACCOUNT = "123456789012"
@@ -341,6 +341,9 @@ def test_finish_cleanup_removes_secrets_only_after_verified_cloud_checks(
         assert record.purged is not remaining
         assert record.report["verified"] is not remaining
         assert s.get(Connection, connection).credentials
+        saved = decrypt(s.get(RedeployConfiguration, deployment).variables)
+        assert "windows_admin_password" not in saved
+        assert saved["availability_zone"] == "us-east-1a"
         s.get(Job, job_id).status = "succeeded"
     assert base.exists() is remaining
     if not remaining:
@@ -478,6 +481,7 @@ def test_failed_local_purge_blocks_redeployment_and_can_resume(client, deploymen
         assert not record.report["verified"] and record.inventory["purge_started"]
         assert decrypt(s.get(Deployment, deployment).variables)
     assert client.post(f"/api/deployments/{deployment}/jobs", json={"operation": "plan"}).status_code == 409
+    assert client.get(f"/api/deployments/{deployment}/redeploy-configuration").status_code == 409
     job = client.post(f"/api/deployments/{deployment}/jobs", json={"operation": "verify-cleanup"}).json()[
         "id"
     ]
