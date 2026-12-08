@@ -1,0 +1,390 @@
+{
+  "title": "TerraLabs \u00b7 Common attack behaviors \u00b7 {{LAB_ID}}",
+  "description": "Reusable triage for ten common endpoint behaviors. Counts are observed events, not verified attacks or simulation outcomes.",
+  "query": {
+    "language": "kql",
+    "expression": "lab.id.keyword: \"{{LAB_ID}}\""
+  },
+  "time_range": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh_interval": {
+    "pause": false,
+    "value": 60000
+  },
+  "options": {
+    "use_margins": true,
+    "sync_colors": true
+  },
+  "pinned_panels": [
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "data_view_id": "range-windows",
+        "field_name": "host.name",
+        "title": "Endpoint",
+        "values_source": "field",
+        "use_global_filters": true
+      }
+    },
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "data_view_id": "range-windows",
+        "field_name": "event.dataset",
+        "title": "Log source",
+        "values_source": "field",
+        "use_global_filters": true
+      }
+    }
+  ],
+  "panels": [
+    {
+      "type": "markdown",
+      "config": {
+        "content": "## Common attack behaviors\nLab `{{LAB_ID}}` \u00b7 last 24 hours \u00b7 refreshes every minute. These searches highlight behavior for investigation; they do not establish malicious intent or successful execution.\n\n[Open Windows security](/app/dashboards#/view/{{SECURITY_DASHBOARD_ID}}). No attack simulations run during deployment."
+      },
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "metric",
+        "title": "Matching behavior events",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "query": {
+          "language": "kql",
+          "expression": "((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*whoami.exe OR *hostname.exe OR *ipconfig.exe))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*powershell.exe OR *pwsh.exe) AND process.command_line: (*EncodedCommand* OR *-enc*))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: *certutil.exe AND process.command_line: (*urlcache* OR *verifyctl*)) OR (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *certutil*))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 13 AND winlog.event_data.TargetObject: *\\\\CurrentVersion\\\\Run\\\\*)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4698)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.security\" AND event.code: 4697) OR (winlog.channel: System AND event.code: 7045))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND (event.code: 4720 OR (event.code: 4732 AND winlog.event_data.TargetSid: \"S-1-5-32-544\")))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4625)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 11 AND winlog.event_data.TargetFilename: (*.zip OR *.7z OR *.rar))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *eicar*))"
+        },
+        "sampling": 1,
+        "metrics": [
+          {
+            "type": "primary",
+            "operation": "count",
+            "label": "Events"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "metric",
+        "title": "Matching Defender detections",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "query": {
+          "language": "kql",
+          "expression": "(((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*whoami.exe OR *hostname.exe OR *ipconfig.exe))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*powershell.exe OR *pwsh.exe) AND process.command_line: (*EncodedCommand* OR *-enc*))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: *certutil.exe AND process.command_line: (*urlcache* OR *verifyctl*)) OR (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *certutil*))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 13 AND winlog.event_data.TargetObject: *\\\\CurrentVersion\\\\Run\\\\*)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4698)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.security\" AND event.code: 4697) OR (winlog.channel: System AND event.code: 7045))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND (event.code: 4720 OR (event.code: 4732 AND winlog.event_data.TargetSid: \"S-1-5-32-544\")))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4625)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 11 AND winlog.event_data.TargetFilename: (*.zip OR *.7z OR *.rar))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *eicar*))) AND event.dataset: windows.defender AND event.code: 1116"
+        },
+        "sampling": 1,
+        "metrics": [
+          {
+            "type": "primary",
+            "operation": "count",
+            "label": "Events"
+          }
+        ]
+      },
+      "grid": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "metric",
+        "title": "Matching Defender responses",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "query": {
+          "language": "kql",
+          "expression": "(((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*whoami.exe OR *hostname.exe OR *ipconfig.exe))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*powershell.exe OR *pwsh.exe) AND process.command_line: (*EncodedCommand* OR *-enc*))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: *certutil.exe AND process.command_line: (*urlcache* OR *verifyctl*)) OR (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *certutil*))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 13 AND winlog.event_data.TargetObject: *\\\\CurrentVersion\\\\Run\\\\*)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4698)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.security\" AND event.code: 4697) OR (winlog.channel: System AND event.code: 7045))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND (event.code: 4720 OR (event.code: 4732 AND winlog.event_data.TargetSid: \"S-1-5-32-544\")))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4625)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 11 AND winlog.event_data.TargetFilename: (*.zip OR *.7z OR *.rar))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *eicar*))) AND event.dataset: windows.defender AND event.code: 1117"
+        },
+        "sampling": 1,
+        "metrics": [
+          {
+            "type": "primary",
+            "operation": "count",
+            "label": "Events"
+          }
+        ]
+      },
+      "grid": {
+        "x": 24,
+        "y": 6,
+        "w": 12,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "metric",
+        "title": "Failed logons",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "query": {
+          "language": "kql",
+          "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4625)"
+        },
+        "sampling": 1,
+        "metrics": [
+          {
+            "type": "primary",
+            "operation": "count",
+            "label": "Events"
+          }
+        ]
+      },
+      "grid": {
+        "x": 36,
+        "y": 6,
+        "w": 12,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Observed events by behavior",
+        "layers": [
+          {
+            "type": "bar_horizontal",
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "sampling": 1,
+            "x": {
+              "operation": "filters",
+              "filters": [
+                {
+                  "label": "Discovery",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*whoami.exe OR *hostname.exe OR *ipconfig.exe))"
+                  }
+                },
+                {
+                  "label": "Encoded PowerShell",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*powershell.exe OR *pwsh.exe) AND process.command_line: (*EncodedCommand* OR *-enc*))"
+                  }
+                },
+                {
+                  "label": "Certutil download / prevention",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: *certutil.exe AND process.command_line: (*urlcache* OR *verifyctl*)) OR (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *certutil*))"
+                  }
+                },
+                {
+                  "label": "Run-key modification",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 13 AND winlog.event_data.TargetObject: *\\\\CurrentVersion\\\\Run\\\\*)"
+                  }
+                },
+                {
+                  "label": "Scheduled-task creation",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4698)"
+                  }
+                },
+                {
+                  "label": "Service installation",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.security\" AND event.code: 4697) OR (winlog.channel: System AND event.code: 7045))"
+                  }
+                },
+                {
+                  "label": "Accounts / administrators",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND (event.code: 4720 OR (event.code: 4732 AND winlog.event_data.TargetSid: \"S-1-5-32-544\")))"
+                  }
+                },
+                {
+                  "label": "Failed logons",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4625)"
+                  }
+                },
+                {
+                  "label": "Archive-file creation",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 11 AND winlog.event_data.TargetFilename: (*.zip OR *.7z OR *.rar))"
+                  }
+                },
+                {
+                  "label": "EICAR antivirus validation",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *eicar*)"
+                  }
+                }
+              ]
+            },
+            "y": [
+              {
+                "operation": "count",
+                "label": "Events"
+              }
+            ]
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 12,
+        "w": 24,
+        "h": 15
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Behavior timeline by log source",
+        "query": {
+          "language": "kql",
+          "expression": "((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*whoami.exe OR *hostname.exe OR *ipconfig.exe))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*powershell.exe OR *pwsh.exe) AND process.command_line: (*EncodedCommand* OR *-enc*))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: *certutil.exe AND process.command_line: (*urlcache* OR *verifyctl*)) OR (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *certutil*))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 13 AND winlog.event_data.TargetObject: *\\\\CurrentVersion\\\\Run\\\\*)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4698)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.security\" AND event.code: 4697) OR (winlog.channel: System AND event.code: 7045))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND (event.code: 4720 OR (event.code: 4732 AND winlog.event_data.TargetSid: \"S-1-5-32-544\")))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4625)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 11 AND winlog.event_data.TargetFilename: (*.zip OR *.7z OR *.rar))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *eicar*))"
+        },
+        "layers": [
+          {
+            "type": "line",
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "sampling": 1,
+            "x": {
+              "operation": "date_histogram",
+              "field": "@timestamp",
+              "suggested_interval": "auto"
+            },
+            "y": [
+              {
+                "operation": "count",
+                "label": "Events"
+              }
+            ],
+            "breakdown_by": {
+              "operation": "terms",
+              "fields": [
+                "event.dataset"
+              ],
+              "limit": 10
+            }
+          }
+        ]
+      },
+      "grid": {
+        "x": 24,
+        "y": 12,
+        "w": 24,
+        "h": 15
+      }
+    },
+    {
+      "type": "discover_session",
+      "config": {
+        "title": "Behavior evidence \u00b7 expand a row to investigate",
+        "tabs": [
+          {
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "query": {
+              "language": "kql",
+              "expression": "((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*whoami.exe OR *hostname.exe OR *ipconfig.exe))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: (*powershell.exe OR *pwsh.exe) AND process.command_line: (*EncodedCommand* OR *-enc*))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.sysmon\" AND event.code: 1 AND process.executable: *certutil.exe AND process.command_line: (*urlcache* OR *verifyctl*)) OR (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *certutil*))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 13 AND winlog.event_data.TargetObject: *\\\\CurrentVersion\\\\Run\\\\*)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4698)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND ((event.dataset: \"windows.security\" AND event.code: 4697) OR (winlog.channel: System AND event.code: 7045))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND (event.code: 4720 OR (event.code: 4732 AND winlog.event_data.TargetSid: \"S-1-5-32-544\")))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.security\" AND event.code: 4625)) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.sysmon\" AND event.code: 11 AND winlog.event_data.TargetFilename: (*.zip OR *.7z OR *.rar))) OR ((lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117) AND winlog.event_data.Path: *eicar*))"
+            },
+            "column_order": [
+              "@timestamp",
+              "event.dataset",
+              "event.code",
+              "process.command_line",
+              "winlog.event_data"
+            ],
+            "sort": [
+              {
+                "name": "@timestamp",
+                "direction": "desc"
+              }
+            ],
+            "rows_per_page": 25,
+            "sample_size": 500,
+            "row_height": 3,
+            "density": "compact"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 27,
+        "w": 48,
+        "h": 18
+      }
+    },
+    {
+      "type": "markdown",
+      "config": {
+        "content": "{{SCENARIO_LINKS}}"
+      },
+      "grid": {
+        "x": 0,
+        "y": 45,
+        "w": 26,
+        "h": 16
+      }
+    },
+    {
+      "type": "markdown",
+      "config": {
+        "content": "## Interpret before escalating\n- Administrative tools, services, tasks and archives can be legitimate.\n- Encoded PowerShell and certutil use require command-line and parent-process review.\n- A failed logon is not proof of password guessing; inspect status, identity and source.\n- Service or Run-key creation does not prove execution.\n- Archive creation does not prove data collection or exfiltration.\n- EICAR is a harmless antivirus test; this view matches paths containing `eicar`.\n- Defender 1117 records a response action; inspect the action and its result.\n\nNo events is a valid result on a new lab. Use an explicit exercise ID and time range for precise simulation validation. These broad searches are not production alert rules."
+      },
+      "grid": {
+        "x": 26,
+        "y": 45,
+        "w": 22,
+        "h": 16
+      }
+    }
+  ]
+}

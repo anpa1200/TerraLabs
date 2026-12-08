@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light"><title>TerraLabs · Attack simulation labs</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/lab-guide.css">
+  <link rel="stylesheet" href="/static/cleanup.css">
+  <link rel="stylesheet" href="/static/run-flow.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#catalog"><span class="brand-mark" aria-hidden="true">T</span><span>TerraLabs</span></a>
+    <div class="workspace-label">LAB WORKSPACE</div>
+    <nav aria-label="Main navigation">
+      <a href="#catalog" data-nav="catalog"><span aria-hidden="true">◫</span> Configurations</a>
+      <a href="#deployments" data-nav="deployments"><span aria-hidden="true">▱</span> Deployed labs</a>
+      <a href="#connections" data-nav="connections"><span aria-hidden="true">⇄</span> Cloud connections</a>
+    </nav>
+    <div class="sidebar-foot"><span class="status-dot"></span> Self-hosted control plane<br><small>Terraform · Fluent Bit · Elastic</small><button id="logout" class="text-button">Lock workspace</button></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><span>Attack simulation / <strong id="breadcrumb">Configurations</strong></span><span class="local-pill">LOCAL WORKSPACE</span></header>
+    <main id="app" tabindex="-1"><p>Loading workspace…</p></main>
+    <footer>Infrastructure is reproducible. Evidence is verified separately.</footer>
+  </div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

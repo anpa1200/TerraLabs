@@ -1,0 +1,62 @@
+name: range-telemetry
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "true"
+      xpack.security.http.ssl.key: certs/server.key
+      xpack.security.http.ssl.certificate: certs/server.crt
+      xpack.security.http.ssl.certificate_authorities: certs/ca.crt
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?}
+      ES_JAVA_OPTS: -Xms4g -Xmx4g
+    volumes:
+      - /srv/range/elasticsearch:/usr/share/elasticsearch/data
+      - ./certs:/usr/share/elasticsearch/config/certs:ro
+    ports: ["127.0.0.1:9200:9200"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl --silent --fail --cacert config/certs/ca.crt -u elastic:$$ELASTIC_PASSWORD https://localhost:9200/_cluster/health >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 60
+    mem_limit: 7g
+    restart: unless-stopped
+  kibana:
+    image: docker.elastic.co/kibana/kibana:9.5.7
+    environment:
+      ELASTICSEARCH_HOSTS: https://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_PASSWORD:?}
+      ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES: /usr/share/kibana/config/certs/ca.crt
+      SERVER_NAME: range-kibana
+      SERVER_HOST: 0.0.0.0
+      SERVER_SSL_ENABLED: "true"
+      SERVER_SSL_CERTIFICATE: /usr/share/kibana/config/certs/server.crt
+      SERVER_SSL_KEY: /usr/share/kibana/config/certs/server.key
+      XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?}
+      XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?}
+      TELEMETRY_ENABLED: "false"
+    volumes: ["./certs:/usr/share/kibana/config/certs:ro"]
+    ports: ["443:5601"]
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    mem_limit: 2g
+    restart: unless-stopped
+  logstash:
+    image: docker.elastic.co/logstash/logstash:9.5.7
+    environment:
+      LS_JAVA_OPTS: -Xms1g -Xmx1g
+      INGEST_PASSWORD: ${INGEST_PASSWORD:?}
+      WRITER_PASSWORD: ${WRITER_PASSWORD:?}
+    volumes:
+      - ./logstash.yml:/usr/share/logstash/config/logstash.yml:ro
+      - ./pipeline:/usr/share/logstash/pipeline:ro
+      - ./certs:/usr/share/logstash/config/certs:ro
+      - /srv/range/logstash:/usr/share/logstash/data
+    ports: ["5044:5044"]
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    mem_limit: 2g
+    restart: unless-stopped

@@ -1,0 +1,13 @@
+.git
+.aws
+.codex
+.agents
+.bob
+.env
+.venv
+.data
+**/.terraform
+**/__pycache__
+**/*.tfstate*
+test-results
+.pytest_cache

@@ -1,0 +1,11 @@
+api.http.host: 127.0.0.1
+path.config: /usr/share/logstash/pipeline/*.conf
+pipeline.ecs_compatibility: v8
+pipeline.workers: 2
+pipeline.batch.size: 125
+queue.type: persisted
+queue.max_bytes: 1gb
+queue.checkpoint.writes: 1024
+dead_letter_queue.enable: true
+dead_letter_queue.max_bytes: 512mb
+xpack.monitoring.enabled: false

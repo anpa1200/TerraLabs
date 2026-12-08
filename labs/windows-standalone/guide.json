@@ -1,0 +1,930 @@
+{
+  "schema_version": 1,
+  "summary": "Choose Windows 11 BYOL or an official AWS Windows Server 2025 image, then investigate a standalone Windows endpoint through its dedicated Elastic logging stack. TerraLabs manages each deployment and its Dedicated Host locally.",
+  "facts": [
+    {
+      "label": "Cloud machines",
+      "value": "2",
+      "detail": "One endpoint + one collector"
+    },
+    {
+      "label": "Identity",
+      "value": "Workgroup",
+      "detail": "Local accounts; no domain join"
+    },
+    {
+      "label": "Protection",
+      "value": "Defender on",
+      "detail": "No simulation exclusions"
+    },
+    {
+      "label": "Delivery",
+      "value": "HTTPS / TLS",
+      "detail": "Private endpoint-to-collector path"
+    }
+  ],
+  "overview": [
+    "One standalone Windows endpoint and one Linux ELK collector form the lab. The Windows image option dropdown selects Windows 11 from your prepared BYOL AMI or Windows Server 2025 Full Base from AWS\u2019s regional public AMI parameter. Both profiles enable Defender, broad audit policy, Sysmon and Fluent Bit.",
+    "The Windows VM is placed on a new Dedicated Host allocated by Terraform for this deployment. The Linux collector is a separate EC2 instance using standard tenancy. Both machines share one availability zone and a dedicated VPC, but use separate subnets and security groups. The TerraLabs UI, database and Terraform worker remain on your local Docker host. New configurations make every other managed AWS resource wait for host allocation, avoiding a running collector when initial host allocation fails.",
+    "This is an endpoint investigation lab. It does not install an attack framework, start attacks automatically, create a domain controller, join Entra ID, or onboard the endpoint to Defender for Endpoint. Windows Defender Antivirus stays active throughout the exercise.",
+    "Capacity presets and instance/disk dropdowns set deployment sizes; Custom preserves arbitrary compatible values. The browser detects your public IPv4 via ipify and proposes a /32 management allowlist. It stays editable, failures require manual entry, and detection never broadens access. AWS assigns the VMs\u2019 public IPv4 addresses automatically during deployment.",
+    "Kibana starts with two lab-scoped dashboards: Windows security and Common attack behaviors. Both use a rolling 24-hour window, refresh every minute, and include endpoint/log-source filters plus event investigation tables. Dashboard setup is included in bootstrap and readiness; existing dashboard edits survive bootstrap retries. No simulations run automatically and historical Test_05 outcomes are not copied into new deployments."
+  ],
+  "use_cases": [
+    {
+      "title": "Trace endpoint activity",
+      "text": "Correlate process starts, command lines, parent processes, hashes, network connections and DNS queries with the surrounding Windows events."
+    },
+    {
+      "title": "Develop detections",
+      "text": "Explore normalized fields and original XML, write Kibana searches, then repeat a controlled action to see whether the expected evidence appears."
+    },
+    {
+      "title": "Compare prevention and evidence",
+      "text": "Inspect Defender operational events alongside Windows auditing and Sysmon. A blocked action is an investigation outcome; successful execution is not assumed."
+    }
+  ],
+  "components": [
+    {
+      "name": "Windows endpoint",
+      "role": "Target and event source",
+      "details": "Windows 11 uses your prepared client AMI. Windows Server 2025 uses an official Amazon-owned Full Base image and EC2Launch v2 to install a retryable bootstrap task. Both use local accounts, reject domain membership and run Defender, Sysmon, auditing and Fluent Bit.",
+      "ownership": "Terraform creates the Dedicated Host and VM. The selected source AWS/BYOL AMI is retained during cleanup."
+    },
+    {
+      "name": "Per-deployment Dedicated Host",
+      "role": "Windows placement and hardware ownership",
+      "details": "Terraform allocates one On-Demand host configured for the selected Windows instance type. Auto-placement is disabled, so the VM targets this host explicitly. The ELK collector uses standard tenancy. AWS bills for the entire host even when it runs only one VM. Readiness shows the exact regional host-family quota, applied limit and current usage before planning and again before apply.",
+      "ownership": "Created in this deployment\u2019s state and released after Windows terminates during destruction. Quota and available capacity are required; no host reservation is purchased."
+    },
+    {
+      "name": "Linux ELK collector",
+      "role": "Ingestion, storage and investigation",
+      "details": "Amazon Linux 2023 runs Elasticsearch, Logstash and Kibana in Docker Compose. TLS and authentication protect ingestion and investigation access. A separate encrypted EBS volume holds Elasticsearch data and Logstash queues. Bootstrap creates the Windows telemetry data view and two baseline Kibana dashboards for this deployment.",
+      "ownership": "Terraform creates the EC2 instance, 40 GB encrypted root disk and separate data volume."
+    },
+    {
+      "name": "VPC and security groups",
+      "role": "Traffic boundaries",
+      "details": "A dedicated /16 VPC has two /24 subnets and an internet gateway. Public IPv4 addresses enable downloads and direct operator access without a NAT gateway. Security groups restrict inbound traffic.",
+      "ownership": "Created and removed with the deployment."
+    },
+    {
+      "name": "Private S3 artifact bucket",
+      "role": "Bootstrap and readiness reports",
+      "details": "Stores deployment-specific configuration assets, the public CA certificate, and separate Windows/collector status reports. Public access is blocked, server-side encryption is enabled, and the bucket policy denies non-TLS access.",
+      "ownership": "Created per deployment. It is not an archive of Elasticsearch events."
+    },
+    {
+      "name": "SSM parameters and instance roles",
+      "role": "Bootstrap credentials",
+      "details": "Separate SecureString parameters hold Windows and collector secrets. Each VM role can read only its own parameter and the required artifact prefixes, and write its own status report. The collector also publishes the public CA.",
+      "ownership": "Created per deployment. No long-lived AWS access keys are baked into the AMI."
+    },
+    {
+      "name": "Local TerraLabs services",
+      "role": "Deployment control",
+      "details": "FastAPI serves the UI/API, PostgreSQL stores encrypted inputs and run records, and a separate worker executes Terraform in persistent per-deployment workspaces. The worker alone mounts the Terraform state volume.",
+      "ownership": "Runs on your Docker host; it is not another AWS VM."
+    }
+  ],
+  "sizing": [
+    {
+      "variable": "windows_instance_type",
+      "label": "Windows instance",
+      "unit": "",
+      "note": "Determines the Dedicated Host configuration. The whole host is billed, even with one VM."
+    },
+    {
+      "variable": "windows_disk_gb",
+      "label": "Windows root disk",
+      "unit": "GB",
+      "note": "Encrypted gp3; cannot be smaller than the AMI root volume."
+    },
+    {
+      "variable": "collector_instance_type",
+      "label": "ELK instance",
+      "unit": "",
+      "note": "Preflight requires at least 4 vCPU and 16 GiB RAM."
+    },
+    {
+      "variable": "collector_disk_gb",
+      "label": "ELK data disk",
+      "unit": "GB",
+      "note": "Separate encrypted gp3 volume; root disk is an additional fixed 40 GB."
+    },
+    {
+      "variable": "log_retention_days",
+      "label": "Index retention",
+      "unit": "days",
+      "note": "ILM deletes daily indices by age; this is not a disk-space guarantee."
+    },
+    {
+      "variable": "vpc_cidr",
+      "label": "VPC address space",
+      "unit": "",
+      "note": "Two /24 subnets are derived from this /16."
+    },
+    {
+      "variable": "aws_region",
+      "label": "Initial region selection",
+      "unit": "",
+      "note": "Use the region containing your AMI; the host is allocated in your chosen availability zone."
+    },
+    {
+      "variable": "windows_admin_username",
+      "label": "Local Windows account",
+      "unit": "",
+      "note": "The password is supplied by you as a sensitive input."
+    }
+  ],
+  "network": [
+    [
+      "Operator public IPv4 /32",
+      "Windows public IP",
+      "TCP 3389",
+      "RDP with Network Level Authentication; access restricted to the configured operator address."
+    ],
+    [
+      "Operator public IPv4 /32",
+      "Collector public IP",
+      "TCP 443",
+      "Kibana HTTPS, mapped to port 5601 inside its container. Trust the lab CA before connecting."
+    ],
+    [
+      "Windows endpoint",
+      "Collector private IP",
+      "TCP 5044",
+      "Fluent Bit HTTP JSON over TLS with basic authentication and CA/hostname verification. Collector ingress accepts the endpoint security group only."
+    ],
+    [
+      "Both VMs",
+      "Internet / AWS public endpoints",
+      "TCP 80, 443",
+      "Package downloads, updates, S3 and SSM access through the internet gateway. Outbound destinations are not restricted to a domain allowlist."
+    ],
+    [
+      "Logstash and Kibana",
+      "Elasticsearch container",
+      "TCP 9200",
+      "Internal Docker network with TLS/authentication. The host port is bound to loopback only, not exposed publicly."
+    ],
+    [
+      "TerraLabs worker",
+      "AWS APIs",
+      "HTTPS",
+      "Provisioning and reading readiness reports use the selected AWS connection. No inbound agent connection to TerraLabs is required."
+    ]
+  ],
+  "telemetry": [
+    {
+      "source": "Windows Security",
+      "configuration": "Success and failure for all available advanced audit subcategories, plus process command-line inclusion. Security log capacity is set to 1 GB.",
+      "evidence": "Authentication, account changes, process creation, privilege use and audited object access. Named event fields are retained in winlog.event_data.",
+      "boundary": "File/registry object access needs SACLs. This lab applies them to selected paths, not every object on disk.",
+      "query": "event.dataset: \"windows.security\""
+    },
+    {
+      "source": "Microsoft Defender Antivirus",
+      "configuration": "Real-time, behavior, IOAV and script scanning remain enabled; PUA protection is enabled and signatures are updated. A benign custom scan is requested during bootstrap.",
+      "evidence": "Local Defender operational events, including scans and protection activity. Correlate them with process activity and the timing of your exercise.",
+      "boundary": "Defender for Endpoint cloud telemetry and tenant onboarding are not included. Image policies or third-party antivirus can prevent active Defender operation.",
+      "query": "event.dataset: \"windows.defender\""
+    },
+    {
+      "source": "Sysmon",
+      "configuration": "Broad event collection with SHA-256 hashes: process, network, DNS, image/driver loading, process access, remote threads, registry, WMI, pipes and file activity.",
+      "evidence": "Selected ECS fields such as process.command_line, process.parent.pid, process.hash.sha256, source.ip and destination.ip, plus the original event XML.",
+      "boundary": "Image-load and process-access events can be very noisy. Deleted-file archival and Sysmon blocking rules are not configured.",
+      "query": "event.dataset: \"windows.sysmon\" and event.code: \"1\""
+    },
+    {
+      "source": "PowerShell",
+      "configuration": "Windows PowerShell script-block, invocation and module logging are enabled. Transcripts are written locally. PowerShellCore/Operational is collected if it exists.",
+      "evidence": "PowerShell event records are indexed under windows.operational with the channel and provider preserved.",
+      "boundary": "Transcript files are not forwarded. PowerShell 7 is not installed or given a separate logging policy by this profile.",
+      "query": "winlog.channel: \"Microsoft-Windows-PowerShell/Operational\""
+    },
+    {
+      "source": "System and operational channels",
+      "configuration": "System and Application are required. Optional channels cover Task Scheduler, WMI, WinRM, RDP, BITS, Code Integrity, AppLocker, Firewall, CAPI2, SMB, NTLM, LSA, DNS and more when present.",
+      "evidence": "Service, task, remote access and feature-specific activity. The endpoint coverage report lists enabled and unavailable channels.",
+      "boundary": "Enabling a channel does not install its feature or audit policy. Firewall text logs are not forwarded. A standalone machine does not generate domain-controller activity.",
+      "query": "event.dataset: \"windows.operational\""
+    },
+    {
+      "source": "Pipeline health",
+      "configuration": "A scheduled task writes an endpoint health record every minute. It is sent to S3 and also tailed by Fluent Bit into the same ingestion pipeline.",
+      "evidence": "Defender status, Sysmon/Fluent Bit service state and coverage warnings, together with evidence that the forwarding path is still delivering records.",
+      "boundary": "Health reports are readiness evidence, not proof that every possible attack or event source is covered.",
+      "query": "event.dataset: \"range.health\""
+    }
+  ],
+  "lifecycle": [
+    {
+      "title": "Choose a Windows image option",
+      "text": "For Windows Server 2025, select the official AWS image option; the regional AMI is resolved from /aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base and no image preparation is needed. For Windows 11, prepare and import your licensed BYOL image using Prepare-LabImage.ps1 and FirstBoot.ps1. Windows Server licensing charges apply to the AWS option."
+    },
+    {
+      "title": "Select placement and access",
+      "text": "Select the AWS connection first. Choose an enabled region, then a standard zone that offers both selected Windows and ELK instance types. Unsupported choices are disabled and zone IDs are shown. Recent host allocation failures and AWS-suggested alternative zones appear with timestamps; these historical hints do not reserve or guarantee capacity. Changing the connection, region or VM types clears the zone and checks it again. Refresh AWS placement retries lookup. CloudTrail history denial is shown explicitly while instance-offering checks remain usable. Windows 11 still needs a prepared AMI in the chosen region; regional quotas are checked separately."
+    },
+    {
+      "title": "Generate and review a plan",
+      "text": "Check AWS readiness reads the bound account, regional Dedicated Host quota for the exact Windows instance family, collector On-Demand vCPU quota and estimated usage. It also checks zone, host support, image, disk and collector sizing; Windows 11 requires NitroTPM. Generate plan repeats these checks and stops on blocked or unknown results. The saved plan records the resolved AMI ID. These reads do not reserve capacity or prove account verification, allocation authorization, licensing eligibility or guest execution."
+    },
+    {
+      "title": "Resolve quotas before deployment",
+      "text": "The configuration form checks Dedicated Host and collector vCPU quotas for the selected account, region and instance types. If blocked, review the required total, then explicitly select Submit quota request to AWS. For zero used hosts and one lab, the requested host total defaults to 1. AWS may open a support case; this action does not save the lab, plan, or allocate a host. Inputs stay in the form. Refresh quotas after AWS responds: the applied limit must actually be sufficient before saving. Readiness checks repeat before planning and deployment. AWS account verification and physical capacity remain separate."
+    },
+    {
+      "title": "Apply the saved plan",
+      "text": "Deploy rechecks quotas and applies the exact saved plan after verifying its checksum. In new configurations Terraform allocates the Dedicated Host before any other managed AWS resource. After allocation, it creates the network, identities, storage, Windows and ELK collector. The UI shows allocation progress and records resource IDs if a later step fails. Older deployments keep their original snapshot ordering. Retry a partial deployment with a fresh plan in the same deployment, or use Destroy lab to remove it. AWS API retries are bounded. InsufficientHostCapacity is a physical capacity error in the chosen zone; review the AWS alternatives, clean up the failed attempt, then create a new deployment in a supported zone."
+    },
+    {
+      "title": "Allow startup configuration to finish",
+      "text": "Windows 11 uses its prepared startup task and JSON user data. Server 2025 uses EC2Launch PowerShell user data to install a SYSTEM task that retries every five minutes. Both download assets with the instance role, read their SecureString parameter, wait for the collector CA, configure Defender/auditing/Sysmon and start Fluent Bit. Initialization can take several minutes; check telemetry afterward."
+    },
+    {
+      "title": "Check telemetry",
+      "text": "Use Check telemetry in the deployment. Terraform success means resources were created; ready additionally requires fresh endpoint and collector reports, all three core event families, and a recent health record through Fluent Bit."
+    },
+    {
+      "title": "Investigate and repeat",
+      "text": "Connect to Windows by RDP and Kibana by HTTPS using deployment outputs. In Discover, select TerraLabs \u00b7 Windows telemetry. Run a controlled action, record its time, search the related events, and compare the original XML with the normalized fields."
+    },
+    {
+      "title": "Destroy, verify and remove local artifacts",
+      "text": "Export needed evidence, select Destroy lab, review the saved plan, then select Destroy lab & verify cleanup. Terraform terminates Windows before releasing its Dedicated Host. The worker checks host release, other recorded resources, related disks/snapshots, namespace discovery and empty Terraform state. Only verified cleanup removes local Terraform files and stored inputs. Use Verify cleanup to retry and Download cleanup report for evidence. The source AWS/BYOL AMI and original snapshots remain; external backups are outside verification."
+    }
+  ],
+  "readiness": {
+    "checks": [
+      "A fresh Windows report confirms active Defender antivirus/real-time protection and running Sysmon and Fluent Bit services.",
+      "The endpoint has a coverage report without SACL warnings; warnings produce a degraded status.",
+      "The collector has observed Security, Sysmon and Defender events for the lab and a Fluent Bit health event within five minutes.",
+      "Elasticsearch is not red, and both S3 readiness reports were updated within five minutes. An idle Defender channel does not need a new event every minute."
+    ],
+    "local_validation": [
+      "Terraform provider/schema validation and mock plans.",
+      "Application authentication, encrypted inputs, job handling and desktop/mobile browser workflow.",
+      "Real TLS/authentication, Logstash XML/ECS normalization, deduplication and Kibana data view using synthetic fixtures.",
+      "PowerShell parsing; this checks syntax, not Windows runtime behavior."
+    ],
+    "not_verified": [
+      "Actual Dedicated Host allocation, AWS regional account validation and physical capacity; quota read results are timestamped estimates, not reservations.",
+      "Booting and configuring your private Windows 11 AMI or the official AWS Server 2025 image in your account.",
+      "Genuine Windows events arriving in the AWS collector.",
+      "Detection effectiveness, large-lab capacity or tenant-specific policies."
+    ]
+  },
+  "storage": [
+    {
+      "title": "Transport and credentials",
+      "text": "The endpoint verifies the collector CA and hostname before sending authenticated HTTPS. Each VM reads a separate SSM SecureString parameter. The collector CA private key stays on that VM; only the public CA is published to S3."
+    },
+    {
+      "title": "Local management data",
+      "text": "AWS credentials and sensitive inputs are encrypted in PostgreSQL. Terraform state and saved plans may still contain plaintext secrets in the worker volume. Preserve .env, database and Terraform volumes together when backing up the local app."
+    },
+    {
+      "title": "Queues and retention",
+      "text": "Fluent Bit uses persistent bookmarks and a 1 GB filesystem queue. Logstash uses a 1 GB persistent queue and bounded dead-letter storage. Elasticsearch has daily indices with configurable age-based deletion. Full disks, long outages and Windows event rollover can still lose evidence."
+    },
+    {
+      "title": "Evidence lifetime",
+      "text": "The collector data volume survives service restarts but is removed by Terraform destruction. Export needed evidence first. Local transcripts and Fluent Bit diagnostic logs need their own retention management for long-lived labs."
+    }
+  ],
+  "limits": [
+    "AWS is the implemented provider. Azure/GCP, multiple endpoints, AD domain controllers and Entra identity profiles are future extensions.",
+    "The internet-connected topology is not a malware-containment sandbox. Defender can block simulated actions; no antivirus exclusions or tamper-protection bypasses are configured.",
+    "This is a single-node ELK lab without high availability. Larger domain labs need measured ingestion rates, storage/queue sizing and a revised collector architecture.",
+    "The local UI is a single-administrator, single-host control plane. Multi-user RBAC and distributed Terraform runners are not implemented.",
+    "No finite auditing profile captures every security-relevant action. Optional channels, object SACLs, feature policies, buffering and log rollover affect what reaches Elasticsearch.",
+    "There is no automated expiry or cost estimate. Each deployment incurs a whole Dedicated Host charge until release; stopping Windows or the local app does not release the host. A failed release leaves cleanup incomplete and can continue charges."
+  ],
+  "exercises": [
+    {
+      "title": "Confirm the core event families",
+      "text": "After Check telemetry reports ready, confirm Security, Defender and Sysmon datasets in Discover. Compare host.name, event.code, winlog.channel and event.original. Use a time range covering bootstrap.",
+      "query": "event.dataset: (\"windows.security\" or \"windows.sysmon\" or \"windows.defender\")"
+    },
+    {
+      "title": "Follow a benign process",
+      "text": "Open a shell on the endpoint and launch a benign command. Record its time, find the Sysmon process event, and inspect the executable, command line, parent process and hash.",
+      "query": "event.dataset: \"windows.sysmon\" and event.code: \"1\""
+    },
+    {
+      "title": "Look for collection gaps",
+      "text": "Inspect readiness reports and parser diagnostics before judging a detection. Broaden the time range if events were buffered. A missing match alone does not establish that an action did not occur.",
+      "query": "tags: (\"windows_normalization_failed\" or \"_xmlparsefailure\" or \"unsupported_event_shape\")"
+    }
+  ],
+  "architecture": {
+    "caption": "Reference architecture, not a live inventory. Addresses illustrate the default 10.50.0.0/16 VPC. Actual public IPs and resource IDs appear after deployment. Select a component to read its role; use the view buttons to follow a different flow.",
+    "views": [
+      {
+        "id": "infrastructure",
+        "title": "AWS infrastructure",
+        "summary": "Two EC2 machines in separate subnets, with scoped operator access and private TLS log delivery. S3 and SSM are regional AWS services outside the VPC.",
+        "width": 1120,
+        "height": 700,
+        "groups": [
+          {
+            "title": "LAB VPC \u00b7 10.50.0.0/16",
+            "x": 20,
+            "y": 175,
+            "width": 1080,
+            "height": 330,
+            "subtitle": "One availability zone \u00b7 internet gateway attached"
+          },
+          {
+            "title": "ENDPOINT SUBNET \u00b7 10.50.20.0/24",
+            "x": 40,
+            "y": 240,
+            "width": 410,
+            "height": 235,
+            "subtitle": ""
+          },
+          {
+            "title": "COLLECTOR SUBNET \u00b7 10.50.10.0/24",
+            "x": 670,
+            "y": 240,
+            "width": 410,
+            "height": 235,
+            "subtitle": ""
+          }
+        ],
+        "nodes": [
+          {
+            "id": "operator",
+            "title": "Your workstation",
+            "subtitle": "OPERATOR",
+            "lines": [
+              "One allowed public IPv4 /32"
+            ],
+            "x": 35,
+            "y": 20,
+            "width": 270,
+            "height": 90,
+            "tone": "management",
+            "description": "Your workstation connects directly to the two lab public IPs. The management rules use the same operator /32 for Windows and Kibana.",
+            "bullets": [
+              "RDP \u2192 Windows TCP 3389 with NLA.",
+              "HTTPS \u2192 Kibana TCP 443 with the generated lab CA.",
+              "Elasticsearch and Logstash are not opened to your public address."
+            ]
+          },
+          {
+            "id": "internet",
+            "title": "Internet & updates",
+            "subtitle": "OUTBOUND",
+            "lines": [
+              "HTTP/HTTPS via internet gateway"
+            ],
+            "x": 785,
+            "y": 20,
+            "width": 300,
+            "height": 90,
+            "tone": "neutral",
+            "description": "Both machines use public IPv4 addresses and the VPC internet gateway for updates and bootstrap downloads.",
+            "bullets": [
+              "Security-group egress allows TCP 80/443 to internet destinations.",
+              "This small profile avoids a NAT gateway.",
+              "These routes do not provide malware containment or a destination allowlist."
+            ]
+          },
+          {
+            "id": "windows",
+            "title": "Windows endpoint",
+            "subtitle": "NEW DEDICATED HOST",
+            "lines": [
+              "10.50.20.10 \u00b7 workgroup / local accounts",
+              "Defender \u00b7 Sysmon \u00b7 Fluent Bit",
+              "Encrypted root disk"
+            ],
+            "x": 60,
+            "y": 295,
+            "width": 370,
+            "height": 150,
+            "tone": "management",
+            "description": "Terraform places Windows 11 BYOL or an official AWS Windows Server 2025 image on this deployment\u2019s Dedicated Host.",
+            "bullets": [
+              "Windows 11 uses a prepared startup task; Server 2025 installs its retry task through EC2Launch v2.",
+              "Local administrator and broad auditing are configured; domain-joined images are rejected.",
+              "Terraform terminates Windows before releasing the deployment-owned host. Cleanup verifies release."
+            ]
+          },
+          {
+            "id": "collector",
+            "title": "Linux ELK collector",
+            "subtitle": "STANDARD EC2 TENANCY",
+            "lines": [
+              "10.50.10.10 \u00b7 Amazon Linux 2023",
+              "Logstash \u00b7 Elasticsearch \u00b7 Kibana",
+              "Encrypted root + separate data disk"
+            ],
+            "x": 690,
+            "y": 295,
+            "width": 370,
+            "height": 150,
+            "tone": "telemetry",
+            "description": "A separate EC2 instance hosts the entire investigation stack in Docker containers.",
+            "bullets": [
+              "Only the endpoint security group may reach ingestion port 5044.",
+              "Kibana is published over HTTPS 443; Elasticsearch host access is loopback only.",
+              "The independent data volume stores events and Logstash queues."
+            ]
+          },
+          {
+            "id": "bootstrap",
+            "title": "Private S3 + SSM SecureString",
+            "subtitle": "REGIONAL AWS SERVICES",
+            "lines": [
+              "Assets \u00b7 public CA \u00b7 status reports",
+              "Separate secrets and role permissions"
+            ],
+            "x": 350,
+            "y": 565,
+            "width": 420,
+            "height": 110,
+            "tone": "bootstrap",
+            "description": "These services distribute bootstrap assets and secrets and provide the readiness reports read by TerraLabs.",
+            "bullets": [
+              "Each VM role reads only its own secrets and required asset prefixes.",
+              "Both VMs write their own S3 status object; the collector publishes the public CA.",
+              "S3 artifact storage does not replace an Elasticsearch evidence backup."
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "source": "operator",
+            "target": "windows",
+            "path": "M 155 110 V 153 H 440 V 280 H 340 V 295",
+            "label": "RDP 3389",
+            "label_x": 265,
+            "label_y": 145,
+            "tone": "management",
+            "dashed": false
+          },
+          {
+            "source": "operator",
+            "target": "collector",
+            "path": "M 305 65 H 565 V 280 H 860 V 295",
+            "label": "Kibana HTTPS 443",
+            "label_x": 490,
+            "label_y": 48,
+            "tone": "management",
+            "dashed": false
+          },
+          {
+            "source": "windows",
+            "target": "collector",
+            "path": "M 430 370 H 690",
+            "label": "TLS 5044 \u00b7 logs",
+            "label_x": 560,
+            "label_y": 352,
+            "tone": "telemetry",
+            "dashed": false
+          },
+          {
+            "source": "windows",
+            "target": "internet",
+            "path": "M 385 295 V 135 H 910 V 110",
+            "label": "Outbound 80 / 443",
+            "label_x": 663,
+            "label_y": 127,
+            "tone": "neutral",
+            "dashed": false
+          },
+          {
+            "source": "collector",
+            "target": "internet",
+            "path": "M 1020 295 V 110",
+            "label": "80 / 443",
+            "label_x": 1032,
+            "label_y": 154,
+            "tone": "neutral",
+            "dashed": false
+          },
+          {
+            "source": "windows",
+            "target": "bootstrap",
+            "path": "M 240 445 V 535 H 455 V 565",
+            "label": "HTTPS \u00b7 instance role",
+            "label_x": 205,
+            "label_y": 550,
+            "tone": "bootstrap",
+            "dashed": true
+          },
+          {
+            "source": "collector",
+            "target": "bootstrap",
+            "path": "M 880 445 V 535 H 670 V 565",
+            "label": "HTTPS \u00b7 instance role",
+            "label_x": 917,
+            "label_y": 550,
+            "tone": "bootstrap",
+            "dashed": true
+          }
+        ]
+      },
+      {
+        "id": "telemetry",
+        "title": "Event pipeline",
+        "summary": "Events originate on Windows, cross the private network as authenticated HTTPS JSON, and become searchable documents in Elasticsearch and Kibana.",
+        "width": 1120,
+        "height": 615,
+        "groups": [
+          {
+            "title": "WINDOWS ENDPOINT",
+            "x": 20,
+            "y": 20,
+            "width": 390,
+            "height": 575,
+            "subtitle": ""
+          },
+          {
+            "title": "LINUX COLLECTOR \u00b7 DOCKER COMPOSE",
+            "x": 620,
+            "y": 20,
+            "width": 480,
+            "height": 575,
+            "subtitle": ""
+          }
+        ],
+        "nodes": [
+          {
+            "id": "events",
+            "title": "Windows event channels",
+            "subtitle": "EVENT SOURCES",
+            "lines": [
+              "Security \u00b7 Defender \u00b7 Sysmon",
+              "PowerShell + operational channels"
+            ],
+            "x": 45,
+            "y": 95,
+            "width": 340,
+            "height": 115,
+            "tone": "management",
+            "description": "Windows auditing, Defender and Sysmon produce event records. Fluent Bit reads their enabled event channels.",
+            "bullets": [
+              "Required channels must exist; missing optional channels are reported.",
+              "Object access also depends on the SACLs applied to selected paths.",
+              "Local transcripts and firewall text files are not forwarded."
+            ]
+          },
+          {
+            "id": "fluent",
+            "title": "Fluent Bit",
+            "subtitle": "WINDOWS SERVICE",
+            "lines": [
+              "Full event XML + health records",
+              "Bookmarks \u00b7 1 GB disk buffer",
+              "CA + hostname verification"
+            ],
+            "x": 45,
+            "y": 345,
+            "width": 340,
+            "height": 145,
+            "tone": "telemetry",
+            "description": "The winevtlog input renders full event XML. A second tail input reads compact health records.",
+            "bullets": [
+              "Filesystem buffering and bookmarks survive service restarts.",
+              "HTTP JSON is authenticated with the per-lab ingestion password.",
+              "Finite buffering and Windows rollover can still cause loss during extended outages."
+            ]
+          },
+          {
+            "id": "logstash",
+            "title": "Logstash",
+            "subtitle": "TLS INPUT \u2192 XML / ECS",
+            "lines": [
+              "HTTPS 5044 \u00b7 authenticated",
+              "Persistent queue \u00b7 deterministic IDs"
+            ],
+            "x": 645,
+            "y": 95,
+            "width": 430,
+            "height": 115,
+            "tone": "telemetry",
+            "description": "Logstash accepts the batch, parses named XML fields and maps selected fields into ECS.",
+            "bullets": [
+              "Original XML is retained in event.original.",
+              "A deterministic ID deduplicates replayed Windows records.",
+              "Malformed or unsupported records remain tagged for investigation."
+            ]
+          },
+          {
+            "id": "elastic",
+            "title": "Elasticsearch",
+            "subtitle": "INDEX & RETAIN",
+            "lines": [
+              "Daily logs-windows-* indices",
+              "Encrypted EBS \u00b7 age-based retention"
+            ],
+            "x": 645,
+            "y": 270,
+            "width": 430,
+            "height": 110,
+            "tone": "telemetry",
+            "description": "The single-node cluster stores searchable event documents on the separate data disk.",
+            "bullets": [
+              "TLS/authentication protects the Elasticsearch API.",
+              "ILM deletes daily indices using the configured retention period.",
+              "Finite disk capacity and noisy audit categories still need monitoring."
+            ]
+          },
+          {
+            "id": "kibana",
+            "title": "Kibana Discover",
+            "subtitle": "INVESTIGATE",
+            "lines": [
+              "TerraLabs \u00b7 Windows telemetry",
+              "Timeline \u00b7 filters \u00b7 original events"
+            ],
+            "x": 645,
+            "y": 440,
+            "width": 430,
+            "height": 120,
+            "tone": "management",
+            "description": "The data view exposes Windows telemetry for interactive investigation.",
+            "bullets": [
+              "Open the HTTPS URL from deployment outputs and trust the lab CA.",
+              "Use the elastic credential from the collector SecureString parameter.",
+              "Search normalized fields and compare them with the retained XML."
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "source": "events",
+            "target": "fluent",
+            "path": "M 215 210 V 345",
+            "label": "Read enabled channels",
+            "label_x": 215,
+            "label_y": 280,
+            "tone": "telemetry",
+            "dashed": false
+          },
+          {
+            "source": "fluent",
+            "target": "logstash",
+            "path": "M 385 415 H 515 V 150 H 645",
+            "label": "Private TLS 5044",
+            "label_x": 515,
+            "label_y": 305,
+            "tone": "telemetry",
+            "dashed": false
+          },
+          {
+            "source": "logstash",
+            "target": "elastic",
+            "path": "M 860 210 V 270",
+            "label": "Normalize & index",
+            "label_x": 860,
+            "label_y": 246,
+            "tone": "telemetry",
+            "dashed": false
+          },
+          {
+            "source": "elastic",
+            "target": "kibana",
+            "path": "M 860 380 V 440",
+            "label": "Search over TLS",
+            "label_x": 860,
+            "label_y": 415,
+            "tone": "telemetry",
+            "dashed": false
+          }
+        ]
+      },
+      {
+        "id": "control",
+        "title": "Deployment control",
+        "summary": "The Docker application runs locally. It creates AWS resources only after you apply a saved plan and reports telemetry readiness separately from infrastructure status.",
+        "width": 1120,
+        "height": 620,
+        "groups": [
+          {
+            "title": "YOUR LOCAL DOCKER HOST",
+            "x": 20,
+            "y": 20,
+            "width": 660,
+            "height": 580,
+            "subtitle": ""
+          },
+          {
+            "title": "YOUR AWS ACCOUNT",
+            "x": 785,
+            "y": 205,
+            "width": 315,
+            "height": 395,
+            "subtitle": ""
+          }
+        ],
+        "nodes": [
+          {
+            "id": "browser",
+            "title": "Your browser",
+            "subtitle": "OPERATOR",
+            "lines": [
+              "Administrator token"
+            ],
+            "x": 45,
+            "y": 85,
+            "width": 245,
+            "height": 95,
+            "tone": "management",
+            "description": "You choose a configuration, enter inputs and review the Terraform plan in TerraLabs.",
+            "bullets": [
+              "The UI binds to localhost:8088 by default.",
+              "The administrator token controls access to deployment actions.",
+              "Closing the browser does not cancel a queued or running job."
+            ]
+          },
+          {
+            "id": "web",
+            "title": "TerraLabs UI / API",
+            "subtitle": "WEB CONTAINER",
+            "lines": [
+              "Catalog \u00b7 forms \u00b7 run history"
+            ],
+            "x": 410,
+            "y": 85,
+            "width": 245,
+            "height": 95,
+            "tone": "management",
+            "description": "The web process authenticates API requests, validates input shapes and stores jobs.",
+            "bullets": [
+              "Forms are derived from Terraform variable declarations.",
+              "Passwords and AWS credentials are not returned by the API.",
+              "The web container does not execute Terraform or mount its state volume."
+            ]
+          },
+          {
+            "id": "db",
+            "title": "PostgreSQL",
+            "subtitle": "PERSISTENT DATABASE",
+            "lines": [
+              "Encrypted inputs \u00b7 jobs \u00b7 events"
+            ],
+            "x": 410,
+            "y": 280,
+            "width": 245,
+            "height": 100,
+            "tone": "bootstrap",
+            "description": "The database records deployments, saved-plan summaries, job status and run events.",
+            "bullets": [
+              "Sensitive inputs and cloud credentials use application-level encryption.",
+              "One active job per deployment is enforced in the database.",
+              "Back up this volume with the encryption key and Terraform state volume."
+            ]
+          },
+          {
+            "id": "worker",
+            "title": "Terraform worker",
+            "subtitle": "SEPARATE CONTAINER",
+            "lines": [
+              "Snapshot \u2192 plan \u2192 apply / destroy"
+            ],
+            "x": 45,
+            "y": 280,
+            "width": 245,
+            "height": 100,
+            "tone": "management",
+            "description": "The worker claims queued jobs and executes Terraform in each deployment workspace.",
+            "bullets": [
+              "AWS identity is checked against the connection\u2019s bound account.",
+              "Checks regional host/vCPU quotas before plan and apply; explicit quota requests use AWS Service Quotas.",
+              "Applying requires the matching saved plan; Terraform also checks state locking/staleness.",
+              "Interrupted operations require state inspection and explicit recovery."
+            ]
+          },
+          {
+            "id": "state",
+            "title": "Terraform workspaces",
+            "subtitle": "WORKER-ONLY VOLUME",
+            "lines": [
+              "State \u00b7 snapshots \u00b7 saved plans"
+            ],
+            "x": 45,
+            "y": 475,
+            "width": 245,
+            "height": 100,
+            "tone": "bootstrap",
+            "description": "Each deployment has an isolated workspace and persistent local state.",
+            "bullets": [
+              "Catalog snapshots keep existing deployments on their original configuration.",
+              "State and saved plans may contain secrets; protect the volume and backups.",
+              "Distributed workers require a different shared state/storage design."
+            ]
+          },
+          {
+            "id": "aws",
+            "title": "AWS provisioning APIs",
+            "subtitle": "CLOUD RESOURCES",
+            "lines": [
+              "EC2 \u00b7 VPC \u00b7 IAM \u00b7 EBS",
+              "S3 \u00b7 SSM parameters"
+            ],
+            "x": 805,
+            "y": 280,
+            "width": 275,
+            "height": 115,
+            "tone": "management",
+            "description": "Terraform creates the resources for the selected lab using the configured AWS connection.",
+            "bullets": [
+              "Plan previews changes; applying creates or reconciles resources.",
+              "New configurations allocate the Windows Dedicated Host before other AWS resources and release it during destruction.",
+              "Operating-system startup continues after infrastructure creation."
+            ]
+          },
+          {
+            "id": "reports",
+            "title": "Telemetry reports",
+            "subtitle": "S3 STATUS OBJECTS",
+            "lines": [
+              "Windows + collector evidence"
+            ],
+            "x": 805,
+            "y": 475,
+            "width": 275,
+            "height": 100,
+            "tone": "bootstrap",
+            "description": "Check telemetry reads the reports published by the two cloud machines.",
+            "bullets": [
+              "Reports must be fresh and core event families must be observed.",
+              "A recent health event must traverse Fluent Bit to Elasticsearch.",
+              "Infrastructure success alone is not a ready signal."
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "source": "browser",
+            "target": "web",
+            "path": "M 290 132 H 410",
+            "label": "Local API",
+            "label_x": 350,
+            "label_y": 116,
+            "tone": "management",
+            "dashed": false
+          },
+          {
+            "source": "web",
+            "target": "db",
+            "path": "M 530 180 V 280",
+            "label": "Save inputs / queue job",
+            "label_x": 530,
+            "label_y": 240,
+            "tone": "bootstrap",
+            "dashed": false
+          },
+          {
+            "source": "db",
+            "target": "worker",
+            "path": "M 410 330 H 290",
+            "label": "Claim job",
+            "label_x": 350,
+            "label_y": 314,
+            "tone": "bootstrap",
+            "dashed": false
+          },
+          {
+            "source": "worker",
+            "target": "state",
+            "path": "M 165 380 V 475",
+            "label": "Persistent state",
+            "label_x": 165,
+            "label_y": 435,
+            "tone": "bootstrap",
+            "dashed": false
+          },
+          {
+            "source": "worker",
+            "target": "aws",
+            "path": "M 230 280 V 205 H 945 V 280",
+            "label": "Terraform \u00b7 HTTPS",
+            "label_x": 790,
+            "label_y": 190,
+            "tone": "management",
+            "dashed": false
+          },
+          {
+            "source": "worker",
+            "target": "reports",
+            "path": "M 290 360 H 330 V 430 H 730 V 525 H 805",
+            "label": "Read readiness",
+            "label_x": 550,
+            "label_y": 420,
+            "tone": "bootstrap",
+            "dashed": true
+          }
+        ]
+      }
+    ]
+  }
+}

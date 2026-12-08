@@ -1,0 +1,58 @@
+[SERVICE]
+    Flush                     2
+    Daemon                    Off
+    Log_Level                 info
+    Log_File                  C:/ProgramData/RangeLab/fluent-bit.log
+    Parsers_File              C:/ProgramData/RangeLab/parsers.conf
+    storage.path              C:/ProgramData/RangeLab/buffer
+    storage.sync              normal
+    storage.checksum          on
+    storage.backlog.mem_limit  64M
+    storage.max_chunks_up     64
+    HTTP_Server               On
+    HTTP_Listen               127.0.0.1
+    HTTP_Port                 2020
+
+[INPUT]
+    Name                  winevtlog
+    Tag                   windows.events
+    Channels              @@CHANNELS@@
+    DB                    C:/ProgramData/RangeLab/bookmarks.sqlite
+    Read_Existing_Events   True
+    Render_Event_As_XML    True
+    String_Inserts        False
+    Interval_Sec          1
+    storage.type          filesystem
+
+[INPUT]
+    Name                  tail
+    Tag                   windows.health
+    Path                  C:/ProgramData/RangeLab/health.ndjson
+    DB                    C:/ProgramData/RangeLab/health-bookmarks.sqlite
+    Parser                json
+    Read_From_Head         True
+    storage.type          filesystem
+
+[FILTER]
+    Name                  record_modifier
+    Match                 windows.*
+    Record                lab_id @@LAB_ID@@
+
+[OUTPUT]
+    Name                  http
+    Match                 windows.*
+    Host                  @@COLLECTOR_IP@@
+    Port                  5044
+    URI                   /events
+    Format                json
+    Json_Date_Key         collected_at
+    Json_Date_Format      iso8601
+    Header                Content-Type application/json
+    HTTP_User             fluentbit
+    HTTP_Passwd           @@INGEST_PASSWORD@@
+    tls                   On
+    tls.verify            On
+    tls.verify_hostname   On
+    tls.ca_file           C:/ProgramData/RangeLab/ca.crt
+    Retry_Limit           False
+    storage.total_limit_size  1G

@@ -1,0 +1,12 @@
+{
+  "fluent_bit": {
+    "version": "5.2.1",
+    "url": "https://packages.fluentbit.io/windows/fluent-bit-5.2.1-win64.zip",
+    "sha256": "0211206273e96f14d5022baa04f6a4d10f695bfb5539393468c1d01592d6a0ca"
+  },
+  "sysmon": {
+    "version": "15.22",
+    "url": "https://download.sysinternals.com/files/Sysmon.zip",
+    "sha256": "00ecf1b46aec99299d3ae0bca79dc621458bd014b20b509d7c5c8e8c8611aa54"
+  }
+}

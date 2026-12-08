@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+dnf install -y docker awscli-2 jq openssl python3
+systemctl enable --now docker
+mkdir -p /opt/range/collector
+export AWS_DEFAULT_REGION='${region}'
+for attempt in $(seq 1 30); do
+  if aws s3 sync 's3://${bucket}/assets/collector/' /opt/range/collector/ --only-show-errors; then break; fi
+  sleep 10
+done
+cat > /opt/range/collector/settings.json <<'JSON'
+{"bucket":"${bucket}","region":"${region}","secret_parameter":"${secret_parameter}","data_volume":"${data_volume}","lab_id":"${lab_id}","collector_ip":"${collector_ip}","retention_days":${retention}}
+JSON
+bash /opt/range/collector/bootstrap.sh

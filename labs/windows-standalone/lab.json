@@ -1,0 +1,284 @@
+{
+  "id": "windows-standalone-aws",
+  "name": "Windows endpoint \u00b7 Standalone",
+  "description": "Choose Windows 11 BYOL or an official AWS Windows Server 2025 image. Each standalone endpoint has its own Dedicated Host and a separate ELK collector with Defender, Windows auditing, Sysmon and Fluent Bit telemetry. Includes automatically provisioned Windows security and common attack behavior dashboards.",
+  "provider": "aws",
+  "version": "0.4.5",
+  "host_first": true,
+  "root": "aws",
+  "identity": "Local accounts \u00b7 Workgroup",
+  "topology": [
+    "Windows endpoint",
+    "ELK collector"
+  ],
+  "telemetry": [
+    "Windows Security",
+    "Defender",
+    "Sysmon",
+    "PowerShell",
+    "Operational channels"
+  ],
+  "validation_status": "Local validation; live Windows/AWS execution still requires account validation",
+  "prerequisites": [
+    "Windows 11: a licensed, prepared BYOL AMI. Windows Server 2025: the official AWS image is selected automatically and configured at first boot; AWS Windows Server licensing charges apply.",
+    "Dedicated Host quota and available capacity for the selected Windows instance type and availability zone. Terraform allocates one On-Demand host per deployment and releases it during destruction.",
+    "An AWS connection permitted to manage lab EC2, VPC, IAM, S3 and SSM resources, including allocating, describing, tagging and releasing Dedicated Hosts."
+  ],
+  "fields": {
+    "lab_name": {
+      "label": "Lab resource prefix",
+      "group": "Basics"
+    },
+    "aws_region": {
+      "label": "AWS region",
+      "source": "aws_regions",
+      "group": "AWS placement"
+    },
+    "availability_zone": {
+      "label": "Deployment availability zone",
+      "source": "aws_availability_zones",
+      "group": "AWS placement"
+    },
+    "windows_ami_id": {
+      "label": "Your Windows 11 AMI",
+      "group": "Windows image",
+      "show_if": {
+        "windows_profile": "windows11-byol"
+      },
+      "required_if": {
+        "windows_profile": "windows11-byol"
+      }
+    },
+    "image_prepared": {
+      "label": "My AMI includes the TerraLabs startup task",
+      "group": "Windows image",
+      "show_if": {
+        "windows_profile": "windows11-byol"
+      },
+      "must_be_true_if": {
+        "windows_profile": "windows11-byol"
+      }
+    },
+    "windows_instance_type": {
+      "label": "Windows instance type",
+      "group": "Capacity",
+      "options": [
+        {
+          "value": "m6i.large",
+          "label": "m6i.large \u00b7 2 vCPU / 8 GiB RAM"
+        },
+        {
+          "value": "m6i.xlarge",
+          "label": "m6i.xlarge \u00b7 4 vCPU / 16 GiB RAM"
+        },
+        {
+          "value": "m6i.2xlarge",
+          "label": "m6i.2xlarge \u00b7 8 vCPU / 32 GiB RAM"
+        },
+        {
+          "value": "m6i.4xlarge",
+          "label": "m6i.4xlarge \u00b7 16 vCPU / 64 GiB RAM"
+        }
+      ],
+      "allow_custom": true
+    },
+    "collector_instance_type": {
+      "label": "ELK instance type",
+      "group": "Capacity",
+      "options": [
+        {
+          "value": "m6i.xlarge",
+          "label": "m6i.xlarge \u00b7 4 vCPU / 16 GiB RAM"
+        },
+        {
+          "value": "m6i.2xlarge",
+          "label": "m6i.2xlarge \u00b7 8 vCPU / 32 GiB RAM"
+        },
+        {
+          "value": "m6i.4xlarge",
+          "label": "m6i.4xlarge \u00b7 16 vCPU / 64 GiB RAM"
+        }
+      ],
+      "allow_custom": true
+    },
+    "admin_allowed_cidr": {
+      "label": "Your administrator public IP /32",
+      "group": "Access",
+      "auto_detect": "public_ipv4"
+    },
+    "windows_admin_username": {
+      "label": "Windows local administrator",
+      "group": "Access"
+    },
+    "windows_admin_password": {
+      "password_requirements": {
+        "min_length": 16,
+        "max_length": 120,
+        "rules": [
+          {
+            "label": "an uppercase letter (A\u2013Z)",
+            "pattern": "[A-Z]"
+          },
+          {
+            "label": "a lowercase letter (a\u2013z)",
+            "pattern": "[a-z]"
+          },
+          {
+            "label": "a number (0\u20139)",
+            "pattern": "[0-9]"
+          },
+          {
+            "label": "a symbol",
+            "pattern": "[^a-zA-Z0-9]"
+          }
+        ]
+      },
+      "label": "Windows administrator password",
+      "group": "Access"
+    },
+    "log_retention_days": {
+      "label": "Log retention (days)",
+      "group": "Telemetry",
+      "options": [
+        {
+          "value": 1,
+          "label": "1 days"
+        },
+        {
+          "value": 3,
+          "label": "3 days"
+        },
+        {
+          "value": 7,
+          "label": "7 days"
+        },
+        {
+          "value": 14,
+          "label": "14 days"
+        },
+        {
+          "value": 30,
+          "label": "30 days"
+        },
+        {
+          "value": 60,
+          "label": "60 days"
+        },
+        {
+          "value": 90,
+          "label": "90 days"
+        }
+      ],
+      "allow_custom": true
+    },
+    "collector_disk_gb": {
+      "label": "ELK data disk (GB)",
+      "group": "Capacity",
+      "options": [
+        {
+          "value": 100,
+          "label": "100 GB"
+        },
+        {
+          "value": 200,
+          "label": "200 GB"
+        },
+        {
+          "value": 500,
+          "label": "500 GB"
+        },
+        {
+          "value": 1000,
+          "label": "1000 GB"
+        }
+      ],
+      "allow_custom": true
+    },
+    "windows_disk_gb": {
+      "label": "Windows system disk (GB)",
+      "group": "Capacity",
+      "options": [
+        {
+          "value": 80,
+          "label": "80 GB"
+        },
+        {
+          "value": 100,
+          "label": "100 GB"
+        },
+        {
+          "value": 150,
+          "label": "150 GB"
+        },
+        {
+          "value": 200,
+          "label": "200 GB"
+        },
+        {
+          "value": 500,
+          "label": "500 GB"
+        }
+      ],
+      "allow_custom": true
+    },
+    "vpc_cidr": {
+      "label": "Lab network CIDR",
+      "group": "Advanced"
+    },
+    "tags": {
+      "label": "Additional resource tags",
+      "group": "Advanced"
+    },
+    "windows_profile": {
+      "label": "Windows image option",
+      "group": "Windows image",
+      "options": [
+        {
+          "value": "windows11-byol",
+          "label": "Windows 11 \u00b7 BYOL image"
+        },
+        {
+          "value": "windows-server-2025",
+          "label": "Windows Server 2025 \u00b7 AWS image"
+        }
+      ]
+    }
+  },
+  "guide": "guide.json",
+  "deployment_notice": {
+    "title": "One Dedicated Host per deployment",
+    "text": "Terraform creates a new On-Demand Dedicated Host when you apply the plan and releases it when you destroy the lab. AWS bills for the entire host, even with one Windows VM. Allocation depends on your account quota and AWS capacity; stopping the app does not stop charges."
+  },
+  "capacity_presets": [
+    {
+      "id": "starter",
+      "label": "Starter \u00b7 Windows 2 vCPU / 8 GiB + ELK 4 vCPU / 16 GiB",
+      "values": {
+        "windows_instance_type": "m6i.large",
+        "collector_instance_type": "m6i.xlarge",
+        "windows_disk_gb": 100,
+        "collector_disk_gb": 200
+      }
+    },
+    {
+      "id": "expanded",
+      "label": "Expanded \u00b7 Windows 4 vCPU / 16 GiB + ELK 8 vCPU / 32 GiB",
+      "values": {
+        "windows_instance_type": "m6i.xlarge",
+        "collector_instance_type": "m6i.2xlarge",
+        "windows_disk_gb": 150,
+        "collector_disk_gb": 500
+      }
+    },
+    {
+      "id": "large",
+      "label": "Large \u00b7 Windows 8 vCPU / 32 GiB + ELK 16 vCPU / 64 GiB",
+      "values": {
+        "windows_instance_type": "m6i.2xlarge",
+        "collector_instance_type": "m6i.4xlarge",
+        "windows_disk_gb": 200,
+        "collector_disk_gb": 1000
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+output "lab_id" { value = local.name }
+output "windows_instance_id" { value = module.windows.id }
+output "windows_profile" { value = var.windows_profile }
+output "windows_ami_id" { value = data.aws_ami.windows.id }
+output "windows_ami_name" { value = data.aws_ami.windows.name }
+output "windows_bootstrap_mode" { value = local.server ? "ec2launch-v2" : "prepared-startup-task" }
+output "collector_instance_id" { value = module.collector.id }
+output "windows_rdp_address" { value = module.windows.public_ip }
+output "kibana_url" { value = "https://${module.collector.public_ip}" }
+output "artifact_bucket" { value = aws_s3_bucket.artifacts.id }
+output "ca_certificate" { value = "s3://${aws_s3_bucket.artifacts.id}/public/ca.crt" }
+output "collector_credentials_parameter" { value = aws_ssm_parameter.secrets["collector"].name }
+output "windows_credentials_parameter" { value = aws_ssm_parameter.secrets["windows"].name }
+output "aws_region" { value = var.aws_region }
+output "dedicated_host_id" { value = module.dedicated_host.id }
+output "dedicated_host_ownership" { value = "deployment" }

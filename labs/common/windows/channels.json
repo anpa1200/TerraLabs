@@ -1,0 +1,37 @@
+{
+  "required": [
+    "Security", "System", "Application",
+    "Microsoft-Windows-Sysmon/Operational",
+    "Microsoft-Windows-Windows Defender/Operational",
+    "Microsoft-Windows-PowerShell/Operational"
+  ],
+  "optional": [
+    "Windows PowerShell",
+    "PowerShellCore/Operational",
+    "Microsoft-Windows-TaskScheduler/Operational",
+    "Microsoft-Windows-WMI-Activity/Operational",
+    "Microsoft-Windows-WinRM/Operational",
+    "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational",
+    "Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational",
+    "Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational",
+    "Microsoft-Windows-Bits-Client/Operational",
+    "Microsoft-Windows-CodeIntegrity/Operational",
+    "Microsoft-Windows-AppLocker/EXE and DLL",
+    "Microsoft-Windows-AppLocker/MSI and Script",
+    "Microsoft-Windows-AppLocker/Packaged app-Execution",
+    "Microsoft-Windows-AppLocker/Packaged app-Deployment",
+    "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall",
+    "Microsoft-Windows-Windows Firewall With Advanced Security/ConnectionSecurity",
+    "Microsoft-Windows-CAPI2/Operational",
+    "Microsoft-Windows-SmbClient/Security",
+    "Microsoft-Windows-SmbServer/Security",
+    "Microsoft-Windows-NTLM/Operational",
+    "Microsoft-Windows-LSA/Operational",
+    "Microsoft-Windows-DNS-Client/Operational",
+    "Microsoft-Windows-DeviceGuard/Operational",
+    "Microsoft-Windows-Authentication/AuthenticationPolicyFailures-DomainController",
+    "Microsoft-Windows-User Device Registration/Admin",
+    "Microsoft-Windows-Security-Mitigations/KernelMode",
+    "Microsoft-Windows-Security-Mitigations/UserMode"
+  ]
+}

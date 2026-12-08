@@ -1,0 +1,179 @@
+{
+  "variable": {
+    "windows_profile": {
+      "type": "string",
+      "description": "Choose your prepared Windows 11 BYOL image or an official AWS Windows Server 2025 image selected automatically for the region.",
+      "nullable": false,
+      "default": "windows11-byol",
+      "validation": [
+        {
+          "condition": "${contains([\"windows11-byol\", \"windows-server-2025\"], var.windows_profile)}",
+          "error_message": "Choose Windows 11 BYOL or AWS Windows Server 2025."
+        }
+      ]
+    },
+    "lab_name": {
+      "type": "string",
+      "description": "Short lowercase prefix for AWS resource names.",
+      "nullable": false,
+      "default": "windows-lab",
+      "validation": [
+        {
+          "condition": "${can(regex(\"^[a-z][a-z0-9-]{2,19}$\", var.lab_name))}",
+          "error_message": "Use 3\u201320 lowercase letters, numbers or hyphens, beginning with a letter."
+        }
+      ]
+    },
+    "aws_region": {
+      "type": "string",
+      "description": "Account-enabled region containing your Windows 11 AMI; Windows Server uses an official regional AWS image. Regional quotas are checked separately.",
+      "nullable": false,
+      "default": "us-east-1",
+      "validation": [
+        {
+          "condition": "${can(regex(\"^[a-z]{2}(-gov)?-[a-z]+-[0-9]+$\", var.aws_region))}",
+          "error_message": "Enter an AWS region."
+        }
+      ]
+    },
+    "availability_zone": {
+      "type": "string",
+      "description": "Choose a zone supporting both VM types. Recent capacity failures and AWS-suggested alternatives appear below.",
+      "nullable": false,
+      "validation": [
+        {
+          "condition": "${can(regex(format(\"^%s[a-z]$\", var.aws_region), var.availability_zone))}",
+          "error_message": "Availability zone must be in the selected region."
+        }
+      ]
+    },
+    "windows_ami_id": {
+      "type": "string",
+      "description": "Prepared, licensed Windows 11 x86_64 BYOL image in this region.",
+      "nullable": false,
+      "validation": [
+        {
+          "condition": "${var.windows_profile == \"windows-server-2025\" ? var.windows_ami_id == \"\" : can(regex(\"^ami-[0-9a-f]{8,17}$\", var.windows_ami_id))}",
+          "error_message": "Windows 11 requires a prepared AMI ID; leave the AMI ID empty for automatic AWS Server selection."
+        }
+      ],
+      "default": ""
+    },
+    "image_prepared": {
+      "type": "bool",
+      "description": "Run image-preparation/Prepare-LabImage.ps1 before capturing the AMI.",
+      "nullable": false,
+      "default": false,
+      "validation": [
+        {
+          "condition": "${var.windows_profile != \"windows11-byol\" || var.image_prepared}",
+          "error_message": "Prepare the image with the TerraLabs startup task before deployment."
+        }
+      ]
+    },
+    "windows_instance_type": {
+      "type": "string",
+      "description": "Terraform allocates a Dedicated Host configured for this Windows instance type. AWS charges for the whole host, even with one VM.",
+      "nullable": false,
+      "default": "m6i.large"
+    },
+    "collector_instance_type": {
+      "type": "string",
+      "description": "Use at least 4 vCPU and 16 GiB RAM for this ELK profile.",
+      "nullable": false,
+      "default": "m6i.xlarge"
+    },
+    "admin_allowed_cidr": {
+      "type": "string",
+      "description": "Only this public IPv4 address can access RDP and Kibana.",
+      "nullable": false,
+      "validation": [
+        {
+          "condition": "${can(cidrhost(var.admin_allowed_cidr, 0)) && can(regex(\"^([0-9]{1,3}\\\\.){3}[0-9]{1,3}/32$\", var.admin_allowed_cidr))}",
+          "error_message": "Specify your public IPv4 address followed by /32."
+        }
+      ]
+    },
+    "windows_admin_username": {
+      "type": "string",
+      "description": "Local administrator created during initialization.",
+      "nullable": false,
+      "default": "labadmin",
+      "validation": [
+        {
+          "condition": "${can(regex(\"^[a-zA-Z][a-zA-Z0-9_-]{2,19}$\", var.windows_admin_username)) && !contains([\"administrator\", \"guest\", \"defaultaccount\"], lower(var.windows_admin_username))}",
+          "error_message": "Choose a non-built-in account name of 3\u201320 characters."
+        }
+      ]
+    },
+    "windows_admin_password": {
+      "type": "string",
+      "description": "At least 16 characters with uppercase, lowercase, number and symbol. Stored in encrypted SSM Parameter Store; Terraform state still contains it.",
+      "nullable": false,
+      "validation": [
+        {
+          "condition": "${length(var.windows_admin_password) >= 16 && length(var.windows_admin_password) <= 120 && can(regex(\"[A-Z]\", var.windows_admin_password)) && can(regex(\"[a-z]\", var.windows_admin_password)) && can(regex(\"[0-9]\", var.windows_admin_password)) && can(regex(\"[^a-zA-Z0-9]\", var.windows_admin_password))}",
+          "error_message": "Use a 16\u2013120 character password containing uppercase, lowercase, a number and a symbol."
+        }
+      ],
+      "sensitive": true
+    },
+    "log_retention_days": {
+      "type": "number",
+      "description": "Delete daily log indices after this many days; storage remains bounded by disk capacity. Broad auditing can be high volume.",
+      "nullable": false,
+      "default": 7,
+      "validation": [
+        {
+          "condition": "${var.log_retention_days >= 1 && var.log_retention_days <= 90 && floor(var.log_retention_days) == var.log_retention_days}",
+          "error_message": "Retention must be an integer from 1 to 90 days."
+        }
+      ]
+    },
+    "collector_disk_gb": {
+      "type": "number",
+      "description": "Dedicated encrypted data volume for Elasticsearch and Logstash buffers.",
+      "nullable": false,
+      "default": 200,
+      "validation": [
+        {
+          "condition": "${var.collector_disk_gb >= 100 && floor(var.collector_disk_gb) == var.collector_disk_gb}",
+          "error_message": "ELK data volume must be at least 100 GB."
+        }
+      ]
+    },
+    "windows_disk_gb": {
+      "type": "number",
+      "description": "Must be at least as large as the source AMI root volume.",
+      "nullable": false,
+      "default": 100,
+      "validation": [
+        {
+          "condition": "${var.windows_disk_gb >= 80 && floor(var.windows_disk_gb) == var.windows_disk_gb}",
+          "error_message": "Windows root volume must be at least 80 GB."
+        }
+      ]
+    },
+    "vpc_cidr": {
+      "type": "string",
+      "description": "Dedicated /16 lab network, separate from your other networks.",
+      "nullable": false,
+      "default": "10.50.0.0/16",
+      "validation": [
+        {
+          "condition": "${can(cidrhost(var.vpc_cidr, 0)) && can(regex(\"/16$\", var.vpc_cidr))}",
+          "error_message": "Use an IPv4 /16 network."
+        }
+      ]
+    },
+    "tags": {
+      "type": "map(string)",
+      "description": "Additional AWS resource tags.",
+      "nullable": false,
+      "default": {
+        "Purpose": "attack-simulation",
+        "Owner": "lab"
+      }
+    }
+  }
+}

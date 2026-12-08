@@ -1,0 +1,610 @@
+{
+  "title": "TerraLabs \u00b7 Windows security \u00b7 {{LAB_ID}}",
+  "description": "Rolling endpoint telemetry, authentication, persistence and Defender investigation.",
+  "query": {
+    "language": "kql",
+    "expression": "lab.id.keyword: \"{{LAB_ID}}\""
+  },
+  "time_range": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh_interval": {
+    "pause": false,
+    "value": 60000
+  },
+  "options": {
+    "use_margins": true,
+    "sync_colors": true
+  },
+  "pinned_panels": [
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "data_view_id": "range-windows",
+        "field_name": "host.name",
+        "title": "Endpoint",
+        "values_source": "field",
+        "use_global_filters": true
+      }
+    },
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "data_view_id": "range-windows",
+        "field_name": "event.dataset",
+        "title": "Log source",
+        "values_source": "field",
+        "use_global_filters": true
+      }
+    }
+  ],
+  "panels": [
+    {
+      "type": "markdown",
+      "config": {
+        "content": "## Windows security overview\nLab `{{LAB_ID}}` \u00b7 last 24 hours \u00b7 refreshes every minute. Filter by endpoint or log source above. Counts show observed activity, not verdicts of malicious behavior. Zero detections does not prove endpoint health.\n\n[Open common attack behaviors](/app/dashboards#/view/{{ATTACK_DASHBOARD_ID}})."
+      },
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 5
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "metric",
+        "title": "Collected Windows events",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "query": {
+          "language": "kql",
+          "expression": "*"
+        },
+        "sampling": 1,
+        "metrics": [
+          {
+            "type": "primary",
+            "operation": "count",
+            "label": "Events"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "metric",
+        "title": "Process starts \u00b7 Sysmon 1",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "query": {
+          "language": "kql",
+          "expression": "event.dataset: \"windows.sysmon\" AND event.code: 1"
+        },
+        "sampling": 1,
+        "metrics": [
+          {
+            "type": "primary",
+            "operation": "count",
+            "label": "Events"
+          }
+        ]
+      },
+      "grid": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "metric",
+        "title": "Failed logons \u00b7 Security 4625",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "query": {
+          "language": "kql",
+          "expression": "event.dataset: \"windows.security\" AND event.code: 4625"
+        },
+        "sampling": 1,
+        "metrics": [
+          {
+            "type": "primary",
+            "operation": "count",
+            "label": "Events"
+          }
+        ]
+      },
+      "grid": {
+        "x": 24,
+        "y": 5,
+        "w": 12,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "metric",
+        "title": "Defender detections \u00b7 1116",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "query": {
+          "language": "kql",
+          "expression": "event.dataset: \"windows.defender\" AND event.code: 1116"
+        },
+        "sampling": 1,
+        "metrics": [
+          {
+            "type": "primary",
+            "operation": "count",
+            "label": "Events"
+          }
+        ]
+      },
+      "grid": {
+        "x": 36,
+        "y": 5,
+        "w": 12,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Telemetry volume by source",
+        "query": {
+          "language": "kql",
+          "expression": "*"
+        },
+        "layers": [
+          {
+            "type": "line",
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "sampling": 1,
+            "x": {
+              "operation": "date_histogram",
+              "field": "@timestamp",
+              "suggested_interval": "auto"
+            },
+            "y": [
+              {
+                "operation": "count",
+                "label": "Events"
+              }
+            ],
+            "breakdown_by": {
+              "operation": "terms",
+              "fields": [
+                "event.dataset"
+              ],
+              "limit": 10
+            }
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 11,
+        "w": 24,
+        "h": 15
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "pie",
+        "title": "Log source distribution",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "metrics": [
+          {
+            "operation": "count"
+          }
+        ],
+        "group_by": [
+          {
+            "operation": "terms",
+            "fields": [
+              "event.dataset"
+            ],
+            "limit": 10
+          }
+        ]
+      },
+      "grid": {
+        "x": 24,
+        "y": 11,
+        "w": 24,
+        "h": 15
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Authentication activity",
+        "layers": [
+          {
+            "type": "bar_horizontal",
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "sampling": 1,
+            "x": {
+              "operation": "filters",
+              "filters": [
+                {
+                  "label": "Failed logons \u00b7 4625",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.security\" AND event.code: 4625"
+                  }
+                },
+                {
+                  "label": "Successful RDP \u00b7 4624 / type 10",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.security\" AND event.code: 4624 AND winlog.event_data.LogonType: 10"
+                  }
+                },
+                {
+                  "label": "Network logons \u00b7 4624 / type 3",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.security\" AND event.code: 4624 AND winlog.event_data.LogonType: 3"
+                  }
+                },
+                {
+                  "label": "Explicit credentials \u00b7 4648",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.security\" AND event.code: 4648"
+                  }
+                },
+                {
+                  "label": "Account lockouts \u00b7 4740",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.security\" AND event.code: 4740"
+                  }
+                }
+              ]
+            },
+            "y": [
+              {
+                "operation": "count",
+                "label": "Events"
+              }
+            ]
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 15
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Persistence and account changes",
+        "layers": [
+          {
+            "type": "bar_horizontal",
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "sampling": 1,
+            "x": {
+              "operation": "filters",
+              "filters": [
+                {
+                  "label": "Tasks created \u00b7 4698",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.security\" AND event.code: 4698"
+                  }
+                },
+                {
+                  "label": "Services installed \u00b7 4697",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.security\" AND event.code: 4697"
+                  }
+                },
+                {
+                  "label": "Accounts created \u00b7 4720",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.security\" AND event.code: 4720"
+                  }
+                },
+                {
+                  "label": "Local group additions \u00b7 4732",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.security\" AND event.code: 4732"
+                  }
+                },
+                {
+                  "label": "Run-key values \u00b7 Sysmon 13",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.sysmon\" AND event.code: 13 AND winlog.event_data.TargetObject: *\\\\CurrentVersion\\\\Run\\\\*"
+                  }
+                }
+              ]
+            },
+            "y": [
+              {
+                "operation": "count",
+                "label": "Events"
+              }
+            ]
+          }
+        ]
+      },
+      "grid": {
+        "x": 24,
+        "y": 26,
+        "w": 24,
+        "h": 15
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "data_table",
+        "title": "Most frequent process starts",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "query": {
+          "language": "kql",
+          "expression": "event.dataset: \"windows.sysmon\" AND event.code: 1"
+        },
+        "metrics": [
+          {
+            "operation": "count",
+            "label": "Starts"
+          }
+        ],
+        "rows": [
+          {
+            "operation": "terms",
+            "fields": [
+              "process.executable"
+            ],
+            "limit": 10
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 41,
+        "w": 24,
+        "h": 14
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Defender detections, responses, and configuration changes",
+        "layers": [
+          {
+            "type": "bar_horizontal",
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "sampling": 1,
+            "x": {
+              "operation": "filters",
+              "filters": [
+                {
+                  "label": "Threat detections \u00b7 1116",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.defender\" AND event.code: 1116"
+                  }
+                },
+                {
+                  "label": "Response actions \u00b7 1117",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.defender\" AND event.code: 1117"
+                  }
+                },
+                {
+                  "label": "Real-time protection disabled \u00b7 5001",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.defender\" AND event.code: 5001"
+                  }
+                },
+                {
+                  "label": "Configuration changes \u00b7 5007",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "event.dataset: \"windows.defender\" AND event.code: 5007"
+                  }
+                }
+              ]
+            },
+            "y": [
+              {
+                "operation": "count",
+                "label": "Events"
+              }
+            ]
+          }
+        ]
+      },
+      "grid": {
+        "x": 24,
+        "y": 41,
+        "w": 24,
+        "h": 14
+      }
+    },
+    {
+      "type": "discover_session",
+      "config": {
+        "title": "Defender investigation \u00b7 inspect Threat Name, Path, and Action Name",
+        "tabs": [
+          {
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "query": {
+              "language": "kql",
+              "expression": "event.dataset: \"windows.defender\" AND event.code: (1116 OR 1117 OR 5001 OR 5007)"
+            },
+            "column_order": [
+              "@timestamp",
+              "event.code",
+              "host.name",
+              "winlog.event_data"
+            ],
+            "sort": [
+              {
+                "name": "@timestamp",
+                "direction": "desc"
+              }
+            ],
+            "rows_per_page": 25,
+            "sample_size": 500,
+            "row_height": 3,
+            "density": "compact"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 55,
+        "w": 48,
+        "h": 18
+      }
+    },
+    {
+      "type": "discover_session",
+      "config": {
+        "title": "Authentication investigation",
+        "tabs": [
+          {
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "query": {
+              "language": "kql",
+              "expression": "(event.dataset: \"windows.security\" AND event.code: 4625) OR (event.dataset: \"windows.security\" AND event.code: 4624 AND winlog.event_data.LogonType: 10) OR (event.dataset: \"windows.security\" AND event.code: 4624 AND winlog.event_data.LogonType: 3) OR (event.dataset: \"windows.security\" AND event.code: 4648) OR (event.dataset: \"windows.security\" AND event.code: 4740)"
+            },
+            "column_order": [
+              "@timestamp",
+              "event.code",
+              "user.name",
+              "source.ip",
+              "winlog.event_data"
+            ],
+            "sort": [
+              {
+                "name": "@timestamp",
+                "direction": "desc"
+              }
+            ],
+            "rows_per_page": 25,
+            "sample_size": 500,
+            "row_height": 3,
+            "density": "compact"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 73,
+        "w": 48,
+        "h": 18
+      }
+    },
+    {
+      "type": "discover_session",
+      "config": {
+        "title": "Persistence and account-change investigation",
+        "tabs": [
+          {
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "query": {
+              "language": "kql",
+              "expression": "(event.dataset: \"windows.security\" AND event.code: 4698) OR (event.dataset: \"windows.security\" AND event.code: 4697) OR (event.dataset: \"windows.security\" AND event.code: 4720) OR (event.dataset: \"windows.security\" AND event.code: 4732) OR (event.dataset: \"windows.sysmon\" AND event.code: 13 AND winlog.event_data.TargetObject: *\\\\CurrentVersion\\\\Run\\\\*)"
+            },
+            "column_order": [
+              "@timestamp",
+              "event.code",
+              "winlog.channel",
+              "process.command_line",
+              "winlog.event_data"
+            ],
+            "sort": [
+              {
+                "name": "@timestamp",
+                "direction": "desc"
+              }
+            ],
+            "rows_per_page": 25,
+            "sample_size": 500,
+            "row_height": 3,
+            "density": "compact"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 91,
+        "w": 48,
+        "h": 18
+      }
+    }
+  ]
+}
