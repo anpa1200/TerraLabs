@@ -241,6 +241,15 @@ try:
         "<EventData></EventData>", "<UserData><Audit><Zone>terralabs.test</Zone></Audit></UserData>"
     )
     events += [domain_change, dns]
+    # Real Windows providers emit empty and unnamed EventData as well as named fields.
+    for record, payload in (
+        (301, "<EventData/>"),
+        (302, "<EventData><Data>classic positional value</Data></EventData>"),
+        (303, "<EventData></EventData>"),
+    ):
+        classic = fixture("RangeLab", "Application", 1001, record, {})
+        classic["System"] = classic["System"].replace("<EventData></EventData>", payload)
+        events.append(classic)
     wait_for(lambda: request(15044, "/events", events, user="fluentbit"))
     request(15044, "/events", events, user="fluentbit")  # replay exercises deterministic document IDs
     request(
@@ -287,7 +296,7 @@ try:
         hits = request(
             19200, "/logs-windows-*/_search", {"size": 20, "query": {"match_all": {}}}, method="POST"
         )["hits"]["hits"]
-        return hits if len(hits) >= 10 else None
+        return hits if len(hits) >= 13 else None
 
     hits = wait_for(indexed, 90)
     docs = [hit["_source"] for hit in hits]
@@ -313,6 +322,9 @@ try:
     )
     dns_doc = next(d for d in docs if d.get("event", {}).get("dataset") == "windows.dns_server")
     assert dns_doc["winlog"]["user_data"]["Audit"]["Zone"] == "terralabs.test"
+    classic_docs = [d for d in docs if d.get("event", {}).get("code") == "1001"]
+    assert len(classic_docs) == 3  # Retries must still deduplicate these event shapes.
+    assert any(d["winlog"]["event_data"].get("param1") == "classic positional value" for d in classic_docs)
     for source in ("firewall", "powershell_transcript", "dns_debug"):
         raw = next(d for d in docs if d.get("event", {}).get("dataset") == "windows." + source)
         assert (

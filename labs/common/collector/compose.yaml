@@ -46,10 +46,12 @@ services:
     restart: unless-stopped
   logstash:
     image: docker.elastic.co/logstash/logstash:9.5.7
+    stop_grace_period: 60s
     environment:
       LS_JAVA_OPTS: -Xms1g -Xmx1g
       INGEST_PASSWORD: ${INGEST_PASSWORD:?}
       WRITER_PASSWORD: ${WRITER_PASSWORD:?}
+      RANGE_LOGSTASH_WORKERS: ${RANGE_LOGSTASH_WORKERS:-2}
     volumes:
       - ./logstash.yml:/usr/share/logstash/config/logstash.yml:ro
       - ./pipeline:/usr/share/logstash/pipeline:ro

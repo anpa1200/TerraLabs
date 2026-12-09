@@ -6,6 +6,7 @@ $aws = 'C:\Program Files\Amazon\AWSCLIV2\aws.exe'
 function Set-DomainStage([string]$Name) {
     $script:stage = $Name
     [IO.File]::WriteAllText("$root\setup-stage.txt", $Name)
+    @{stage=$Name;started_at=(Get-Date).ToUniversalTime().ToString('o');pid=$PID} | ConvertTo-Json -Compress | Set-Content "$root\setup-stage.json" -Encoding UTF8
 }
 Set-DomainStage 'read-settings'
 try {
@@ -37,6 +38,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Unable to download Windows assets' }
     . "$root\assets\Domain-Common.ps1"
     if (Test-Path "$root\domain-complete.json") {
+        Set-DomainStage 'complete'
         & "$root\assets\Publish-Status.ps1"
         exit 0
     }
@@ -66,9 +68,11 @@ try {
             $dsrmPassword = [Security.SecureString]::new()
             foreach ($c in $secrets.dsrm_password.ToCharArray()) { $dsrmPassword.AppendChar($c) }
             $dsrmPassword.MakeReadOnly()
+            Set-DomainStage 'install-ad-ds'
             $feature = Install-WindowsFeature AD-Domain-Services -IncludeManagementTools
             if (-not $feature.Success) { throw 'AD DS feature installation failed' }
             Import-Module ADDSDeployment
+            Set-DomainStage 'promote-forest'
             Install-ADDSForest -DomainName $settings.domain_name -DomainNetbiosName $settings.domain_netbios_name -InstallDns -SafeModeAdministratorPassword $dsrmPassword -NoRebootOnCompletion -Force
             $secrets = $null
             Restart-Computer -Force
@@ -94,20 +98,16 @@ try {
             if (-not $dcStatus.domain.ready) { throw 'DC is still provisioning; the task will retry' }
             Set-DnsClientServerAddress -InterfaceIndex $adapter.InterfaceIndex -ServerAddresses $settings.dc_ip
             Set-DomainStage 'offline-domain-join'
-            $blob = & $aws ssm get-parameter --name $settings.join_parameter --with-decryption --query Parameter.Value --output text
-            if ($LASTEXITCODE -ne 0 -or $blob -eq 'pending') { throw 'Offline join parameter is not ready' }
-            try {
-                # Preserve djoin's original UTF-16 file through base64 transport.
-                [IO.File]::WriteAllBytes("$root\join.txt", [Convert]::FromBase64String($blob))
-                & djoin.exe /requestODJ /loadfile "$root\join.txt" /windowspath $env:WINDIR /localos | Out-Null
-                if ($LASTEXITCODE -ne 0) { throw "Offline domain join failed: $LASTEXITCODE" }
-            } finally { Remove-Item "$root\join.txt" -Force -ErrorAction SilentlyContinue; $blob=$null }
+            Receive-LabOfflineJoin
             Restart-Computer -Force
             exit 0
         }
         Set-DnsClientServerAddress -InterfaceIndex $adapter.InterfaceIndex -ServerAddresses $settings.dc_ip
         Set-DomainStage 'verify-secure-channel'
         if (-not (Test-ComputerSecureChannel -Server "dc01.$($settings.domain_name)")) { throw 'Domain secure channel is not healthy' }
+        & w32tm.exe /config /syncfromflags:domhier /update | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Domain time configuration failed' }
+        Restart-Service W32Time
         $adminGroup = (Get-LocalGroup -SID 'S-1-5-32-544').Name
         $rdpGroup = (Get-LocalGroup -SID 'S-1-5-32-555').Name
         foreach ($entry in @(@{Group=$adminGroup;Member="$($settings.domain_netbios_name)\TL-Workstation-Admins"},@{Group=$rdpGroup;Member="$($settings.domain_netbios_name)\Domain Users"})) {
@@ -125,7 +125,10 @@ try {
     & "$root\assets\Publish-Status.ps1"
 } catch {
     # Deliberately omit raw exception text: provider/cmdlet errors can include secret values.
-    $message = "Domain setup failed at '$stage' ($($_.Exception.GetType().Name)); the scheduled task retries. Inspect the protected local task/event logs."
+    $stage = [IO.File]::ReadAllText("$root\setup-stage.txt")
+    $location = [IO.Path]::GetFileName($_.InvocationInfo.ScriptName) + ':' + $_.InvocationInfo.ScriptLineNumber
+    $detail = if ($_.Exception.Message -match '^Join provisioning failed: [0-9]+$' -or $_.Exception.Message -like 'Native command failed:*') { $_.Exception.Message } else { $_.Exception.GetType().Name }
+    $message = "Domain setup failed at '$stage': $detail ($location); the scheduled task retries."
     [IO.File]::WriteAllText("$root\bootstrap-error.txt", $message)
     if (Test-Path "$root\assets\Publish-Status.ps1") { & "$root\assets\Publish-Status.ps1" -BootstrapError $message }
     exit 1

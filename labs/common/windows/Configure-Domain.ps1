@@ -1,8 +1,13 @@
 #Requires -RunAsAdministrator
 $ErrorActionPreference = 'Stop'
 $root = 'C:\ProgramData\RangeLab'
+function Set-ConfigurationStage([string]$Name) {
+    [IO.File]::WriteAllText("$root\setup-stage.txt", $Name)
+    @{stage=$Name;started_at=(Get-Date).ToUniversalTime().ToString('o');pid=$PID} | ConvertTo-Json -Compress | Set-Content "$root\setup-stage.json" -Encoding UTF8
+}
 $aws = 'C:\Program Files\Amazon\AWSCLIV2\aws.exe'
 $settings = Get-Content "$root\settings.json" -Raw | ConvertFrom-Json
+Set-ConfigurationStage 'configure-domain-dns'
 . "$PSScriptRoot\Domain-Common.ps1"
 Import-Module ActiveDirectory
 Import-Module DnsServer
@@ -18,6 +23,7 @@ if ($LASTEXITCODE -ne 0) { throw 'DC time configuration failed' }
 Restart-Service W32Time
 Set-ADDefaultDomainPasswordPolicy -Identity $dn -ComplexityEnabled $true -MinPasswordLength 16 -PasswordHistoryCount 24 -LockoutThreshold 10 -LockoutDuration (New-TimeSpan -Minutes 15) -LockoutObservationWindow (New-TimeSpan -Minutes 15) -MaxPasswordAge (New-TimeSpan -Days 90) -MinPasswordAge (New-TimeSpan -Days 1) -ReversibleEncryptionEnabled $false
 $base = "OU=TerraLabs,$dn"
+Set-ConfigurationStage 'configure-directory-structure'
 if (-not (Get-ADOrganizationalUnit -Filter "DistinguishedName -eq '$base'")) { New-ADOrganizationalUnit -Name TerraLabs -Path $dn -ProtectedFromAccidentalDeletion $true | Out-Null }
 $ous = @{regular='Regular';privileged='Privileged';admins='Administrators';forest_admin='ForestAdministrators'}
 foreach ($name in @($ous.Values)+@('Workstations','Groups')) {
@@ -50,6 +56,7 @@ $domainAdmins = Get-ADGroup -Identity "$($domain.DomainSID.Value)-512"
 $enterpriseAdmins = Get-ADGroup -Identity "$($domain.DomainSID.Value)-519"
 $schemaAdmins = Get-ADGroup -Identity "$($domain.DomainSID.Value)-518"
 $counts = @{}
+Set-ConfigurationStage 'configure-tiered-users'
 foreach ($tier in @('regular','privileged','admins','forest_admin')) {
     $accounts = @(Read-LabSecret $settings.account_parameters.$tier)
     foreach ($account in $accounts) {
@@ -75,6 +82,7 @@ foreach ($tier in @('regular','privileged','admins','forest_admin')) {
 }
 foreach ($group in @($domainAdmins,$enterpriseAdmins,$schemaAdmins,(Get-ADGroup $groupName))) { Set-DirectoryAudit $group.DistinguishedName }
 # Helpdesk delegation applies ONLY to Regular OU user objects, never privileged OUs.
+Set-ConfigurationStage 'configure-helpdesk-delegation'
 $regularPath = "AD:\OU=Regular,$base"
 $acl = Get-Acl $regularPath
 $delegate = (Get-ADGroup $groupName).SID
@@ -89,7 +97,10 @@ foreach ($item in $rules) {
 }
 Set-Acl $regularPath $acl
 
-Set-DnsServerDiagnostics -EnableLoggingToFile $true -LogFilePath "$root\dns-debug.log" -MaxMBFileSize 100 -EnableLogFileRollover $true -Queries $true -QuestionTransactions $true -Answers $true -ReceivePackets $true -SendPackets $true -TcpPackets $true -UdpPackets $true -FullPackets $true -Updates $true -Notifications $true
+Set-ConfigurationStage 'configure-dns-logging'
+# Despite its name, MaxMBFileSize is expressed in bytes on the DNS provider.
+Set-DnsServerDiagnostics -EnableLoggingToFile $true -LogFilePath "$env:WINDIR\System32\dns\terralabs-dns.log" -MaxMBFileSize 100MB -EnableLogFileRollover $true -WriteThrough $true -Queries $true -QuestionTransactions $true -Answers $true -ReceivePackets $true -SendPackets $true -TcpPackets $true -UdpPackets $true -FullPackets $true -Updates $true -Notifications $true
+Set-ConfigurationStage 'configure-sysvol-auditing'
 foreach ($path in @("$env:WINDIR\SYSVOL\domain")) {
     $acl = Get-Acl $path -Audit
     $acl.SetAuditRule([Security.AccessControl.FileSystemAuditRule]::new($everyone,[Security.AccessControl.FileSystemRights]'Write,Delete,ChangePermissions,TakeOwnership',[Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit',[Security.AccessControl.PropagationFlags]::None,$flags))
@@ -97,19 +108,27 @@ foreach ($path in @("$env:WINDIR\SYSVOL\domain")) {
 }
 # Provision once: repeating /reuse after the member joins could reset its trust password.
 if (-not (Test-Path "$root\join-published")) {
+    Set-ConfigurationStage 'provision-offline-join'
     try {
         & djoin.exe /provision /domain $settings.domain_name /machine WIN01 /machineou "OU=Workstations,$base" /savefile "$root\join.txt" /reuse | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Join provisioning failed: $LASTEXITCODE" }
-        $body = @{Name=$settings.join_parameter;Type='SecureString';Overwrite=$true;Value=[Convert]::ToBase64String([IO.File]::ReadAllBytes("$root\join.txt"))}
-        # Serialize using .NET; neither plaintext blob nor passwords become cmdlet arguments.
+        $joinKey = 'private/offline-join/WIN01.txt'
+        & $aws s3api put-object --bucket $settings.bucket --key $joinKey --body "$root\join.txt" --server-side-encryption AES256 --output json | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Failed uploading the encrypted offline join object' }
+        # Keep the native UTF-16 bytes in private S3; large join blobs exceed SSM's limit.
         Add-Type -AssemblyName System.Web.Extensions
-        [IO.File]::WriteAllText("$root\join-request.json", [System.Web.Script.Serialization.JavaScriptSerializer]::new().Serialize($body))
+        $serializer = [System.Web.Script.Serialization.JavaScriptSerializer]::new()
+        $manifest = @{schema='terralabs/offline-join-v1';lab_id=$settings.lab_id;bucket=$settings.bucket;key=$joinKey;sha256=(Get-FileHash "$root\join.txt" -Algorithm SHA256).Hash.ToLowerInvariant();size=(Get-Item "$root\join.txt").Length}
+        $body = @{Name=$settings.join_parameter;Type='SecureString';Tier='Advanced';Overwrite=$true;Value=$serializer.Serialize($manifest)}
+        [IO.File]::WriteAllText("$root\join-request.json", $serializer.Serialize($body))
+        Set-ConfigurationStage 'publish-offline-join'
         & $aws ssm put-parameter --cli-input-json "file://$root\join-request.json" --output json | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Failed publishing offline join parameter' }
         [IO.File]::WriteAllText("$root\join-published", 'true')
     } finally { Remove-Item "$root\join.txt","$root\join-request.json" -Force -ErrorAction SilentlyContinue; $body=$null }
 }
 # Built-in Administrator stays disabled; the 44 lab users are the enabled human accounts.
+Set-ConfigurationStage 'verify-domain-services'
 Disable-ADAccount -Identity "$($domain.DomainSID.Value)-500"
 $shares = @(Get-SmbShare | Select-Object -ExpandProperty Name)
 if ('SYSVOL' -notin $shares -or 'NETLOGON' -notin $shares) { throw 'SYSVOL/NETLOGON are not ready yet' }

@@ -60,6 +60,7 @@ env = {k.upper():v for k,v in s.items()}
 existing = pathlib.Path('.env')
 old = dict(line.split('=',1) for line in existing.read_text().splitlines() if '=' in line) if existing.exists() else {}
 env['KIBANA_ENCRYPTION_KEY'] = old.get('KIBANA_ENCRYPTION_KEY',secrets.token_hex(32))
+env['RANGE_LOGSTASH_WORKERS'] = '4' if settings.get('telemetry_profile') == 'domain' else '2'
 existing.write_text('\n'.join(f'{k}={v}' for k,v in env.items())+'\n')
 PY
 rm secrets.json

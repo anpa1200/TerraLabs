@@ -137,7 +137,7 @@
             "subtitle": "DEPLOYMENT OWNED",
             "lines": [
               "Assets / CA / separate reports",
-              "Per-role secrets + join blob"
+              "Role secrets + private join object"
             ],
             "x": 430,
             "y": 550,
@@ -147,7 +147,7 @@
             "description": "Private S3 artifacts and encrypted SSM parameters support setup and status.",
             "bullets": [
               "DC can read domain account secrets. Endpoint cannot.",
-              "DC can write only its join parameter.",
+              "DC writes the exact join object and reference; only WIN01 can retrieve them.",
               "Destroy removes the whole deployment namespace."
             ]
           }
@@ -255,7 +255,7 @@
     {
       "name": "Artifact and identity services",
       "role": "Least-privilege bootstrap",
-      "details": "Private encrypted S3 assets/status; separate per-machine SSM secrets; Advanced SecureString offline join blob. Only the DC can read account-tier passwords, and the member can only read its local secret and join blob.",
+      "details": "Private encrypted S3 assets/status and a machine-specific join object; SSM SecureString holds its checksum reference and per-role credentials. Only the DC reads account-tier passwords. The member reads only its local secret and its exact join object/reference. Minimal SSM management transport permissions keep diagnostics available.",
       "ownership": "Deployment-owned S3, IAM and SSM resources; removed by Terraform destroy."
     }
   ],
@@ -405,7 +405,7 @@
       "Defender, Sysmon and Fluent Bit active on both; effective broad audit policy and enabled channels checked.",
       "DC AD/DNS/KDC/Netlogon/DFSR/ADWS/time services, SYSVOL/NETLOGON, DNS SRV, SACL presence and 44 enabled tier accounts.",
       "WIN01 domain and secure channel healthy.",
-      "Per-host Security, Sysmon, Defender evidence; recent Security/Sysmon/operational events and source-timestamp heartbeat; DC Directory Service/DNS and initial provisioning evidence.",
+      "Per-host Security/Sysmon/Defender, transcripts and firewall evidence; fresh Security/Sysmon/operational/health streams; DC Directory Service/DNS/debug files; no recent normalization failures.",
       "Kibana available, Elasticsearch not red, all four scoped dashboards readable."
     ],
     "local_validation": [
@@ -414,8 +414,8 @@
       "PowerShell parsing and local synthetic ingestion checks; these do not execute AD DS."
     ],
     "not_verified": [
-      "First AWS deployment of this new domain topology.",
-      "Windows promotion/reboot/join, actual delegated rights, DNS diagnostics, SACL event generation and live event throughput.",
+      "A clean, untouched AWS deployment with every repair in this version; the live validation used the repaired existing lab.",
+      "Windows 11 in the domain profile, long-duration load/retention and every delegated action.",
       "Scenario detection accuracy; an event match is not proof of an attack."
     ]
   },
@@ -443,7 +443,7 @@
     },
     {
       "title": "Join material",
-      "text": "The DC publishes an encrypted machine-specific offline join blob. Only the endpoint can read it; temporary local files are deleted after use. The parameter remains until destroy for recovery. No enabled join service user is added to the 44-user inventory."
+      "text": "The DC writes the native offline join file to encrypted private S3 and publishes a small SecureString reference containing the object path, size and SHA-256. WIN01 verifies all three before joining and deletes its temporary copy. Both cloud artifacts remain deployment-owned until destroy; no join service user is added."
     },
     {
       "title": "Evidence retention",

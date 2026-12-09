@@ -49,11 +49,15 @@ def filter(event)
             end
   event.set('[event][dataset]', dataset)
   data = {}
-  values = xml.fetch('EventData', {})['Data']
-  values = [values] if values.is_a?(Hash)
-  (values || []).each do |item|
-    next unless item.is_a?(Hash) && item['Name']
-    data[item['Name']] = item['content'].to_s
+  event_data = xml['EventData']
+  values = event_data.is_a?(Hash) ? event_data['Data'] : nil
+  values = [values] unless values.nil? || values.is_a?(Array)
+  (values || []).each_with_index do |item, index|
+    # Classic providers also emit one unnamed Data string or an empty EventData.
+    # Preserve positional values instead of raising before the document ID is set.
+    name = item.is_a?(Hash) ? item['Name'] : nil
+    value = item.is_a?(Hash) ? item['content'] : item
+    data[name || "param#{index + 1}"] = value.to_s
   end
   event.set('[winlog][event_data]', data)
   # Some providers use UserData rather than EventData; preserve the structured

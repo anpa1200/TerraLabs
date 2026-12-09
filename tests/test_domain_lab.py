@@ -172,14 +172,18 @@ def test_domain_dashboards_and_telemetry_gaps_are_host_scoped():
         "expected_hosts": {"dc": {"name": "DC01"}, "windows": {"name": "WIN01"}},
     }
     missing = None
+    missing_source = "sysmon"
+    bad_events = 0
 
     def request(path, body=None, method=None, port=9200):
         if path.endswith("/_count"):
             filters = body["query"]["bool"]["filter"]
+            if any("tags.keyword" in entry.get("terms", {}) for entry in filters):
+                return {"count": bad_events}
             if (
                 missing
                 and {"term": {"host.name": missing}} in filters
-                and {"term": {"event.dataset": "windows.sysmon"}} in filters
+                and {"term": {"event.dataset": "windows." + missing_source}} in filters
             ):
                 return {"count": 0}
             return {"count": 44}
@@ -191,6 +195,20 @@ def test_domain_dashboards_and_telemetry_gaps_are_host_scoped():
         assert report["status"] == "configuring"
         role = "dc" if missing == "DC01" else "windows"
         assert not report["hosts"][role]["ready"]
+    for missing, missing_source in (
+        ("DC01", "dns_debug"),
+        ("DC01", "firewall"),
+        ("WIN01", "powershell_transcript"),
+    ):
+        report = collect_status(settings, request)
+        assert report["status"] == "configuring"
+        role = "dc" if missing == "DC01" else "windows"
+        assert not report["hosts"][role]["evidence"][missing_source]
+    missing = None
+    bad_events = 1
+    report = collect_status(settings, request)
+    assert report["status"] == "configuring"
+    assert all(not host["evidence"]["normalization_ok"] for host in report["hosts"].values())
     ensure_dashboards(api.request, "domain-fixture", "domain")
     assert len(api.writes) == 4
 

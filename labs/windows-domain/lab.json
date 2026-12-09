@@ -3,7 +3,7 @@
   "name": "Active Directory \u00b7 DC + endpoint",
   "description": "One AD domain controller, one joined Windows Server endpoint and the shared ELK stack. Includes 30 regular users, 10 delegated operators, 3 Domain Admins and 1 forest administrator; Defender, Sysmon, domain auditing and Fluent Bit on both Windows machines.",
   "provider": "aws",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "host_first": false,
   "root": "aws",
   "identity": "AD DS \u00b7 Single forest / domain",
@@ -21,7 +21,7 @@
     "PowerShell",
     "Firewall / transcripts"
   ],
-  "validation_status": "Local validation only; first AWS domain promotion, join and end-to-end telemetry verification required.",
+  "validation_status": "Live AWS domain, tiered identity and telemetry repair verified on 2026-12-09. See the validation record for the tested scope and clean-deployment limitations.",
   "prerequisites": [
     "An AWS connection permitted to create EC2, VPC, IAM, S3 and SSM resources. Region and zone availability are checked for all three VM types.",
     "Enough regional Standard On-Demand vCPUs for DC + endpoint + ELK. No Dedicated Host quota is needed for this lab.",

@@ -101,8 +101,8 @@ resource "aws_ssm_parameter" "accounts" {
   type     = "SecureString"
   value    = jsonencode([for username in each.value : { username = username, password = random_password.account[username].result }])
 }
-# The DC publishes an offline domain-join blob. No domain administrator password
-# is given to the endpoint. Runtime updates must survive subsequent Terraform plans.
+# The DC publishes a small reference to an encrypted S3 join object. The native
+# Windows blob can exceed SSM's 8 KiB limit. Runtime references survive plans.
 resource "aws_ssm_parameter" "join" {
   name  = "/range-lab/${local.name}/offline-join"
   type  = "SecureString"
@@ -127,15 +127,18 @@ resource "aws_iam_role_policy" "bootstrap" {
     { Effect = "Allow", Action = ["s3:ListBucket"], Resource = aws_s3_bucket.artifacts.arn, Condition = { StringLike = { "s3:prefix" = ["assets/${each.key == "dc" ? "windows" : each.key}/*", "assets/${each.key == "dc" ? "windows" : each.key}/", "public/*"] } } },
     { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${aws_s3_bucket.artifacts.arn}/assets/${each.key == "dc" ? "windows" : each.key}/*", "${aws_s3_bucket.artifacts.arn}/public/*"] },
     { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["${aws_s3_bucket.artifacts.arn}/status/${each.key}.json"] },
-    { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = [aws_ssm_parameter.secrets[each.key].arn] }
+    { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = [aws_ssm_parameter.secrets[each.key].arn] },
+    # Management transport only; parameter access remains scoped to each role.
+    { Sid = "TerraLabsManagement", Effect = "Allow", Action = ["ssm:UpdateInstanceInformation", "ssmmessages:CreateControlChannel", "ssmmessages:CreateDataChannel", "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel"], Resource = "*" }
     ], each.key == "collector" ? [
     { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["${aws_s3_bucket.artifacts.arn}/public/ca.crt"] }
     ] : [], each.key == "dc" ? [
     { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = [for p in aws_ssm_parameter.accounts : p.arn] },
-    { Effect = "Allow", Action = ["ssm:PutParameter"], Resource = [aws_ssm_parameter.join.arn] }
+    { Effect = "Allow", Action = ["ssm:PutParameter"], Resource = [aws_ssm_parameter.join.arn] },
+    { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["${aws_s3_bucket.artifacts.arn}/private/offline-join/WIN01.txt"] }
     ] : [], each.key == "windows" ? [
     { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = [aws_ssm_parameter.join.arn] },
-    { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${aws_s3_bucket.artifacts.arn}/status/dc.json"] }
+    { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${aws_s3_bucket.artifacts.arn}/status/dc.json", "${aws_s3_bucket.artifacts.arn}/private/offline-join/WIN01.txt"] }
   ] : []) })
 }
 resource "aws_ebs_volume" "collector_data" {

@@ -48,7 +48,7 @@ The current application is a **single-administrator, single-host workspace**. AW
 
 ### Active Directory · DC + endpoint
 
-Use this configuration for AD authentication, user/group administration, directory-change and endpoint detection testing. It provisions 44 distinct accounts with separate generated passwords, protected domain joining, broad auditing and per-host readiness. Read the [architecture, privilege tiers, telemetry contract and first-deployment acceptance checks](docs/domain-lab.md). AWS domain promotion and live guest telemetry still require first-deployment validation.
+Use this configuration for AD authentication, user/group administration, directory-change and endpoint detection testing. It provisions 44 distinct accounts with separate generated passwords, protected domain joining, broad auditing and per-host readiness. Read the [architecture, privilege tiers and telemetry contract](docs/domain-lab.md). The existing AWS domain lab was repaired and validated on 2026-12-09; the [validation record](docs/validation.md) distinguishes live evidence from clean-deployment and detection-efficacy limits.
 
 ### Windows endpoint · Standalone
 
@@ -404,7 +404,7 @@ python3 tests/integration_telemetry.py
 
 The integration script needs Docker, Python 3, and OpenSSL on the host, plus sufficient resources for the local ELK stack. It starts dedicated test containers, sends synthetic event fixtures through authenticated TLS and Logstash, and checks indexing, replay deduplication, the data view, and dashboards. It removes its own test containers afterward. It does not execute Windows or contact AWS.
 
-The [validation record](docs/validation.md) distinguishes the recorded 194 passing application tests, seven Terraform mock tests, browser checks, real local ELK integration, and live Windows Server evidence. Live Server validation included guest repairs; it does not prove a clean first deployment of every fix or Windows 11 guest behavior. Parser checks establish syntax, and mock/synthetic tests establish only their tested paths. New regions, AMIs, and configurations need live validation.
+The [validation record](docs/validation.md) distinguishes the recorded 212 passing application tests, 14 Terraform mock tests, PowerShell regression tests, browser checks, real local ELK integration, and live Windows Server/Active Directory evidence. Live Server validation included guest repairs; it does not prove a clean first deployment of every fix or Windows 11 guest behavior. Parser checks establish syntax, and mock/synthetic tests establish only their tested paths. New regions, AMIs, and configurations need live validation.
 
 No deployment state, credentials, raw execution reports, or live event exports belong in Git. Local evidence is kept in ignored directories.
 

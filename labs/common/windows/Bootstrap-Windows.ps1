@@ -6,10 +6,11 @@ $aws = 'C:\Program Files\Amazon\AWSCLIV2\aws.exe'
 $settings = Get-Content $SettingsPath -Raw | ConvertFrom-Json
 $env:AWS_DEFAULT_REGION = $settings.region
 $env:AWS_PAGER = ''
+. "$PSScriptRoot\Telemetry-Common.ps1"
 $warnings = [System.Collections.Generic.List[string]]::new()
 function Invoke-Native([string]$File, [string[]]$Arguments) {
     & $File @Arguments | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "$File $($Arguments[0]) exited with code $LASTEXITCODE" }
+    if ($LASTEXITCODE -ne 0) { throw "Native command failed: $File $($Arguments -join ' ') (exit code $LASTEXITCODE)" }
 }
 function Set-PolicyValue([string]$Path, [string]$Name, $Value, [string]$Type = 'DWord') {
     if (-not (Test-Path $Path)) { New-Item $Path -Force | Out-Null }
@@ -17,8 +18,24 @@ function Set-PolicyValue([string]$Path, [string]$Name, $Value, [string]$Type = '
 }
 function Get-VerifiedArchive($Package, [string]$Name) {
     $file = Join-Path $root "$Name.zip"
-    Invoke-WebRequest $Package.url -OutFile $file -UseBasicParsing
+    if (-not (Test-Path $file) -or (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Package.sha256) {
+        Invoke-WebRequest $Package.url -OutFile $file -UseBasicParsing
+    }
     if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Package.sha256) { throw "$Name checksum mismatch; update the package lock after reviewing the official release." }
+    # The final domain pass must not overwrite a running Sysmon executable.
+    # Compare it with the verified archive rather than trusting a marker file.
+    if ($Name -eq 'sysmon' -and (Test-Path "$root\sysmon\Sysmon64.exe")) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($file)
+        try {
+            $entry = $archive.GetEntry('Sysmon64.exe')
+            if (-not $entry) { throw 'Verified Sysmon package has no Sysmon64.exe' }
+            $stream = $entry.Open(); $sha = [Security.Cryptography.SHA256]::Create()
+            try { $expected = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant() }
+            finally { $stream.Dispose(); $sha.Dispose() }
+            if ((Get-FileHash "$root\sysmon\Sysmon64.exe" -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expected) { return }
+        } finally { $archive.Dispose() }
+    }
     Expand-Archive $file -DestinationPath (Join-Path $root $Name) -Force
 }
 
@@ -59,7 +76,7 @@ if (-not (Get-LocalGroupMember $adminGroup | Where-Object { $_.SID -eq (Get-Loca
 }
 Set-PolicyValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections' 0
 Set-PolicyValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' 'UserAuthentication' 1
-Set-NetFirewallProfile -All -Enabled True -LogAllowed True -LogBlocked True -LogMaxSizeKilobytes 32767
+Enable-LabFirewallLogging
 if (Get-NetFirewallRule -Name 'RangeLab-RDP' -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -Name 'RangeLab-RDP' }
 New-NetFirewallRule -Name 'RangeLab-RDP' -DisplayName 'TerraLabs RDP from operator' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389 -RemoteAddress $settings.admin_cidr -Profile Any | Out-Null
 
@@ -68,7 +85,7 @@ Set-PolicyValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'SCENoApplyLegacyAu
 # /category:* applies to all subcategories; /subcategory:* is not accepted by
 # auditpol /set on supported Windows Server builds (ERROR_INVALID_PARAMETER).
 Invoke-Native 'auditpol.exe' @('/set','/category:*','/success:enable','/failure:enable')
-Invoke-Native 'auditpol.exe' @('/backup',"/file:$root\audit-policy.csv")
+Get-LabAuditPolicy -Root $root -SnapshotPath "$root\audit-policy.csv" | Out-Null
 Set-PolicyValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit' 'ProcessCreationIncludeCmdLine_Enabled' 1
 Set-PolicyValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging' 'EnableScriptBlockLogging' 1
 Set-PolicyValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging' 'EnableScriptBlockInvocationLogging' 1
@@ -121,13 +138,23 @@ if ($settings.role -eq 'domain-controller' -and $os.ProductType -eq 2) {
     $profile.required = @($profile.required) + @($domainChannels.required)
     $profile.optional = @($profile.optional) + @($domainChannels.optional)
 }
-$available = @(Get-WinEvent -ListLog * -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LogName)
+$logs = @(Get-WinEvent -ListLog * -ErrorAction SilentlyContinue)
+$available = @($logs | Select-Object -ExpandProperty LogName)
+$classicLogs = @($logs | Where-Object IsClassicLog | Select-Object -ExpandProperty LogName)
 $enabled = [System.Collections.Generic.List[string]]::new()
 $missing = [System.Collections.Generic.List[string]]::new()
+$retainedLogLimits = @{}
 foreach ($channel in @($profile.required) + @($profile.optional)) {
     if ($available -contains $channel) {
-        if ($channel -in @('Security','System','Application','Windows PowerShell','Directory Service','DNS Server','DFS Replication')) {
-            Invoke-Native 'wevtutil.exe' @('sl', $channel, '/ms:134217728')
+        if ($channel -in $classicLogs -or $channel -in @('Security','System','Application','Windows PowerShell','Directory Service','DNS Server','DFS Replication','Active Directory Web Services')) {
+            if ($channel -eq 'Active Directory Web Services') {
+                # Server 2025 protects this classic log's configuration, including
+                # from SYSTEM. Keep its vendor ACL/size; verify it can be collected.
+                $log = $logs | Where-Object LogName -eq $channel | Select-Object -First 1
+                if (-not $log.IsEnabled) { throw "Required AD Web Services log is disabled" }
+                if ($log.RecordCount -gt 0) { Get-WinEvent -LogName $channel -MaxEvents 1 -ErrorAction Stop | Out-Null }
+                $retainedLogLimits[$channel] = $log.MaximumSizeInBytes
+            } else { Invoke-Native 'wevtutil.exe' @('sl', $channel, '/ms:134217728') }
         } else {
             Invoke-Native 'wevtutil.exe' @('sl', $channel, '/e:true', '/ms:134217728')
         }
@@ -137,7 +164,7 @@ foreach ($channel in @($profile.required) + @($profile.optional)) {
 }
 Invoke-Native 'wevtutil.exe' @('sl','Security','/ms:1073741824')
 Invoke-Native 'wevtutil.exe' @('sl','Microsoft-Windows-Sysmon/Operational','/ms:536870912')
-@{enabled_channels=@($enabled); unavailable_optional_channels=@($missing); warnings=@($warnings); sacl_paths=$saclPaths; audit_profile='all-subcategories-success-failure'} | ConvertTo-Json -Depth 5 | Set-Content "$root\coverage.json" -Encoding UTF8
+@{enabled_channels=@($enabled); unavailable_optional_channels=@($missing); retained_vendor_log_limits=$retainedLogLimits; warnings=@($warnings); sacl_paths=$saclPaths; audit_profile='all-subcategories-success-failure'} | ConvertTo-Json -Depth 5 | Set-Content "$root\coverage.json" -Encoding UTF8
 
 # The collector publishes a public CA only. Its private key never leaves the logging VM.
 for ($i=0; $i -lt 180; $i++) {
@@ -159,7 +186,11 @@ $content = $content.Replace('@@OPERATIONAL_CHANNELS@@', (($enabled | Where-Objec
 [IO.File]::WriteAllText("$root\parsers.conf", "[PARSER]`n    Name json`n    Format json`n", [Text.UTF8Encoding]::new($false))
 Invoke-Native $fluent @('--dry-run','-c',"$root\fluent-bit.conf")
 $binPath = "`"$fluent`" -c `"$root\fluent-bit.conf`""
-if ($fluentService) { Invoke-Native 'sc.exe' @('config','fluent-bit',"binPath= $binPath",'start= auto') }
+if ($fluentService) {
+    $service = Get-CimInstance Win32_Service -Filter "Name='fluent-bit'"
+    $changed = Invoke-CimMethod -InputObject $service -MethodName Change -Arguments @{PathName=$binPath;StartMode='Automatic'}
+    if ($changed.ReturnValue -ne 0) { throw "Fluent Bit service update failed: $($changed.ReturnValue)" }
+}
 else { New-Service -Name fluent-bit -BinaryPathName $binPath -StartupType Automatic -Description 'TerraLabs buffered event forwarding' | Out-Null }
 Invoke-Native 'sc.exe' @('failure','fluent-bit','reset= 86400','actions= restart/5000/restart/10000/restart/30000')
 Start-Service fluent-bit

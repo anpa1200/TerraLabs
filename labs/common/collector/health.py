@@ -73,7 +73,7 @@ def collect_status(settings, request=request):
                     )["count"]
 
                 evidence = {}
-                for source in ("security", "sysmon", "defender"):
+                for source in ("security", "sysmon", "defender", "powershell_transcript", "firewall"):
                     evidence[source] = count([{"term": {"event.dataset": "windows." + source}}]) > 0
                 for source in ("security", "sysmon", "operational"):
                     evidence["fresh_" + source] = (
@@ -94,8 +94,24 @@ def collect_status(settings, request=request):
                     )
                     > 0
                 )
+                normalization_failures = count(
+                    [
+                        {
+                            "terms": {
+                                "tags.keyword": [
+                                    "windows_normalization_failed",
+                                    "_xmlparsefailure",
+                                    "_dateparsefailure",
+                                    "unsupported_event_shape",
+                                ]
+                            }
+                        },
+                        {"range": {"event.ingested": {"gte": "now-5m"}}},
+                    ]
+                )
+                evidence["normalization_ok"] = normalization_failures == 0
                 if role == "dc":
-                    for source in ("directory_service", "dns_server"):
+                    for source in ("directory_service", "dns_server", "dns_debug"):
                         evidence[source] = count([{"term": {"event.dataset": "windows." + source}}]) > 0
                     evidence["account_creation"] = (
                         count(
@@ -118,6 +134,7 @@ def collect_status(settings, request=request):
                 status["hosts"][role] = {
                     "name": host["name"],
                     "evidence": evidence,
+                    "recent_normalization_failures": normalization_failures,
                     "ready": all(evidence.values()),
                 }
             status["hosts_ready"] = set(status["hosts"]) == {"dc", "windows"} and all(

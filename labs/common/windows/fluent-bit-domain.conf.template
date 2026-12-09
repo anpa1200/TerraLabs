@@ -15,35 +15,44 @@
 
 [INPUT]
     Name                  winevtlog
+    Threaded              On
     Tag                   windows.events
     Channels              Security
+    Read_Limit_Per_Cycle   1M
     DB                    C:/ProgramData/RangeLab/bookmarks-security.sqlite
     Read_Existing_Events   True
     Render_Event_As_XML    True
     String_Inserts        False
-    Interval_Sec          1
+    Interval_Sec          0
+    Interval_NSec         250000000
     storage.type          filesystem
 
 [INPUT]
     Name                  winevtlog
+    Threaded              On
     Tag                   windows.events
     Channels              Microsoft-Windows-Sysmon/Operational
+    Read_Limit_Per_Cycle   1M
     DB                    C:/ProgramData/RangeLab/bookmarks-sysmon.sqlite
     Read_Existing_Events   True
     Render_Event_As_XML    True
     String_Inserts        False
-    Interval_Sec          1
+    Interval_Sec          0
+    Interval_NSec         250000000
     storage.type          filesystem
 
 [INPUT]
     Name                  winevtlog
+    Threaded              On
     Tag                   windows.events
     Channels              @@OPERATIONAL_CHANNELS@@
+    Read_Limit_Per_Cycle   1M
     DB                    C:/ProgramData/RangeLab/bookmarks-operational.sqlite
     Read_Existing_Events   True
     Render_Event_As_XML    True
     String_Inserts        False
-    Interval_Sec          1
+    Interval_Sec          0
+    Interval_NSec         250000000
     storage.type          filesystem
 
 [INPUT]
@@ -75,7 +84,7 @@
 [INPUT]
     Name                  tail
     Tag                   windows.powershell_transcript
-    Path                  C:/ProgramData/RangeLab/Transcripts/*/*.txt
+    Path                  C:\ProgramData\RangeLab\Transcripts\*\*.txt
     Path_Key              source_file
     DB                    C:/ProgramData/RangeLab/bookmarks-powershell_transcript.sqlite
     Read_From_Head         True
@@ -92,7 +101,7 @@
 [INPUT]
     Name                  tail
     Tag                   windows.dns_debug
-    Path                  C:/ProgramData/RangeLab/dns-debug.log
+    Path                  C:\Windows\System32\dns\terralabs-dns*.log,C:\ProgramData\RangeLab\dns-debug*.log
     Path_Key              source_file
     DB                    C:/ProgramData/RangeLab/bookmarks-dns_debug.sqlite
     Read_From_Head         True
