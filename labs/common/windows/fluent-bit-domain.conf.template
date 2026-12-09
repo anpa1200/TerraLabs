@@ -1,0 +1,133 @@
+[SERVICE]
+    Flush                     2
+    Daemon                    Off
+    Log_Level                 info
+    Log_File                  C:/ProgramData/RangeLab/fluent-bit.log
+    Parsers_File              C:/ProgramData/RangeLab/parsers.conf
+    storage.path              C:/ProgramData/RangeLab/buffer
+    storage.sync              normal
+    storage.checksum          on
+    storage.backlog.mem_limit  64M
+    storage.max_chunks_up     64
+    HTTP_Server               On
+    HTTP_Listen               127.0.0.1
+    HTTP_Port                 2020
+
+[INPUT]
+    Name                  winevtlog
+    Tag                   windows.events
+    Channels              Security
+    DB                    C:/ProgramData/RangeLab/bookmarks-security.sqlite
+    Read_Existing_Events   True
+    Render_Event_As_XML    True
+    String_Inserts        False
+    Interval_Sec          1
+    storage.type          filesystem
+
+[INPUT]
+    Name                  winevtlog
+    Tag                   windows.events
+    Channels              Microsoft-Windows-Sysmon/Operational
+    DB                    C:/ProgramData/RangeLab/bookmarks-sysmon.sqlite
+    Read_Existing_Events   True
+    Render_Event_As_XML    True
+    String_Inserts        False
+    Interval_Sec          1
+    storage.type          filesystem
+
+[INPUT]
+    Name                  winevtlog
+    Tag                   windows.events
+    Channels              @@OPERATIONAL_CHANNELS@@
+    DB                    C:/ProgramData/RangeLab/bookmarks-operational.sqlite
+    Read_Existing_Events   True
+    Render_Event_As_XML    True
+    String_Inserts        False
+    Interval_Sec          1
+    storage.type          filesystem
+
+[INPUT]
+    Name                  tail
+    Tag                   windows.health
+    Path                  C:/ProgramData/RangeLab/health.ndjson
+    DB                    C:/ProgramData/RangeLab/health-bookmarks-security.sqlite
+    Parser                json
+    Read_From_Head         True
+    storage.type          filesystem
+
+[INPUT]
+    Name                  tail
+    Tag                   windows.firewall
+    Path                  C:/Windows/System32/LogFiles/Firewall/pfirewall.log
+    Path_Key              source_file
+    DB                    C:/ProgramData/RangeLab/bookmarks-firewall.sqlite
+    Read_From_Head         True
+    Rotate_Wait           30
+    Buffer_Max_Size       1M
+    Skip_Long_Lines        On
+    storage.type          filesystem
+
+[FILTER]
+    Name                  record_modifier
+    Match                 windows.firewall
+    Record                log_source firewall
+
+[INPUT]
+    Name                  tail
+    Tag                   windows.powershell_transcript
+    Path                  C:/ProgramData/RangeLab/Transcripts/*/*.txt
+    Path_Key              source_file
+    DB                    C:/ProgramData/RangeLab/bookmarks-powershell_transcript.sqlite
+    Read_From_Head         True
+    Rotate_Wait           30
+    Buffer_Max_Size       1M
+    Skip_Long_Lines        On
+    storage.type          filesystem
+
+[FILTER]
+    Name                  record_modifier
+    Match                 windows.powershell_transcript
+    Record                log_source powershell_transcript
+
+[INPUT]
+    Name                  tail
+    Tag                   windows.dns_debug
+    Path                  C:/ProgramData/RangeLab/dns-debug.log
+    Path_Key              source_file
+    DB                    C:/ProgramData/RangeLab/bookmarks-dns_debug.sqlite
+    Read_From_Head         True
+    Rotate_Wait           30
+    Buffer_Max_Size       1M
+    Skip_Long_Lines        On
+    storage.type          filesystem
+
+[FILTER]
+    Name                  record_modifier
+    Match                 windows.dns_debug
+    Record                log_source dns_debug
+
+[FILTER]
+    Name                  record_modifier
+    Match                 windows.*
+    Record                lab_id @@LAB_ID@@
+    Record                host_name @@HOSTNAME@@
+    Record                host_role @@ROLE@@
+
+[OUTPUT]
+    Name                  http
+    Match                 windows.*
+    Host                  @@COLLECTOR_IP@@
+    Port                  5044
+    URI                   /events
+    Format                json
+    Json_Date_Key         collected_at
+    Json_Date_Format      iso8601
+    Header                Content-Type application/json
+    HTTP_User             fluentbit
+    HTTP_Passwd           @@INGEST_PASSWORD@@
+    tls                   On
+    tls.verify            On
+    tls.verify_hostname   On
+    tls.ca_file           C:/ProgramData/RangeLab/ca.crt
+    Retry_Limit           False
+    storage.total_limit_size  4G

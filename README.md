@@ -6,14 +6,16 @@ TerraLabs brings lab configuration, cloud checks, Terraform execution, and clean
 
 The first lab creates **one standalone Windows endpoint, one deployment-owned AWS Dedicated Host, and one separate ELK collector**. Windows Defender, auditing, Sysmon, and Fluent Bit are configured during bootstrap. Kibana starts with dashboards for Windows security and common attack behaviors.
 
-**Current configuration: `0.4.5` · Provider: AWS · Identity: local accounts / workgroup**
+**AWS configurations: Standalone `0.4.6` · Active Directory `0.1.0`**
 
-> **Cost model:** Both Windows image options currently allocate an entire On-Demand Dedicated Host for the Windows VM. AWS charges for the allocated host regardless of how many VMs it runs; the collector and other infrastructure add separate costs. Host charges continue until release. Review [AWS Dedicated Host billing](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/dedicated-hosts-billing.html) before applying a plan. TerraLabs does not purchase a host reservation.
+The new [Active Directory lab](docs/domain-lab.md) adds **one DC, one domain-joined Windows Server endpoint, 44 users (30 regular + 10 delegated + 3 Domain Admins + 1 forest administrator)** and the same ELK stack. Both Windows hosts send telemetry through Fluent Bit; four dashboards cover endpoint activity, domain identity and delivery health. Its three VMs use standard On-Demand tenancy, without a Dedicated Host.
+
+> **Cost model:** Both standalone Windows image options allocate an entire On-Demand Dedicated Host for the Windows VM. AWS charges for the allocated host regardless of how many VMs it runs; the collector and other infrastructure add separate costs. Host charges continue until release. Review [AWS Dedicated Host billing](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/dedicated-hosts-billing.html) before applying a plan. TerraLabs does not purchase a host reservation.
 
 ## Contents
 
 - [What TerraLabs provides](#what-terralabs-provides)
-- [Supported lab](#supported-lab)
+- [Supported labs](#supported-labs)
 - [Architecture](#architecture)
 - [Quick start](#quick-start)
 - [Deploy your first lab](#deploy-your-first-lab)
@@ -31,7 +33,7 @@ The first lab creates **one standalone Windows endpoint, one deployment-owned AW
 |---|---|
 | Lab catalog | Lists deployable configurations with descriptions, prerequisites, sizing, telemetry coverage, and interactive architecture guides. |
 | Generated configuration forms | Reads types, defaults, required fields, sensitive values, and validation from Terraform. Catalog metadata adds labels, groups, dropdowns, and capacity presets. |
-| Account-aware AWS placement | Lists enabled regions and available standard zones, checks both VM types, and displays recent host-capacity failures and AWS-suggested alternatives. |
+| Account-aware AWS placement | Lists enabled regions and available standard zones, checks every selected VM type, and displays recent host-capacity failures and AWS-suggested alternatives. |
 | Quota checks | Shows applied limits, usage, required totals, and request progress before saving or provisioning. Quota increases require an explicit action. |
 | Persistent execution | A separate worker runs Terraform jobs. Closing the browser does not cancel a deployment. |
 | Reviewable plans | Applies the saved plan with digest checks and Terraform locking. Every deployment retains its own configuration snapshot, state, and run history. |
@@ -40,9 +42,13 @@ The first lab creates **one standalone Windows endpoint, one deployment-owned AW
 | Redeploy after destruction | Reopens saved non-sensitive settings with fresh placement/quota checks and new passwords, then creates a separate deployment and plan. |
 | Verified cleanup | Destroys managed resources, releases the lab-owned host, checks recorded AWS resources independently, and purges deployment files only after verification. |
 
-The current application is a **single-administrator, single-host workspace**. AWS is the implemented provider. Azure, GCP, Active Directory domain labs, Entra identity profiles, multi-user RBAC, distributed workers, cost estimates, and scheduled expiry are future extension work.
+The current application is a **single-administrator, single-host workspace**. AWS is the implemented provider. Azure, GCP, multi-DC forests, Entra identity profiles, multi-user RBAC, distributed workers, cost estimates, and scheduled expiry are future extension work.
 
-## Supported lab
+## Supported labs
+
+### Active Directory · DC + endpoint
+
+Use this configuration for AD authentication, user/group administration, directory-change and endpoint detection testing. It provisions 44 distinct accounts with separate generated passwords, protected domain joining, broad auditing and per-host readiness. Read the [architecture, privilege tiers, telemetry contract and first-deployment acceptance checks](docs/domain-lab.md). AWS domain promotion and live guest telemetry still require first-deployment validation.
 
 ### Windows endpoint · Standalone
 

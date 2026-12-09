@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.capacity import check_capacity, request_increase
 from app.placement import ENABLED, SDK_CONFIG, account_session
@@ -13,10 +13,17 @@ TYPE_PATTERN = r"^[a-z][a-z0-9-]{1,31}\.[a-z0-9]{1,32}$"
 
 class CapacitySelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    lab_id: Literal["windows-standalone-aws"] = "windows-standalone-aws"
+    lab_id: Literal["windows-standalone-aws", "windows-domain-aws"] = "windows-standalone-aws"
     aws_region: str = Field(pattern=REGION_PATTERN, max_length=40)
     windows_instance_type: str = Field(pattern=TYPE_PATTERN)
     collector_instance_type: str = Field(pattern=TYPE_PATTERN)
+    dc_instance_type: str | None = Field(default=None, pattern=TYPE_PATTERN)
+
+    @model_validator(mode="after")
+    def domain_capacity(self):
+        if (self.lab_id == "windows-domain-aws") != bool(self.dc_instance_type):
+            raise ValueError("Specify a DC instance type only for the Active Directory lab")
+        return self
 
 
 class ConfigurationQuotaRequest(CapacitySelection):
@@ -42,7 +49,7 @@ def configuration_capacity(credentials, bound_account, selection, request=None):
     ):
         raise ValueError("The selected region is not enabled for this AWS account. Refresh placement.")
     regional = RegionalSession(session, selection.aws_region)
-    values = selection.model_dump(include=set(CapacitySelection.model_fields))
+    values = selection.model_dump(include=set(CapacitySelection.model_fields), exclude_none=True)
     report = check_capacity(regional, values, account)
     report["selection"] = values
     if request:

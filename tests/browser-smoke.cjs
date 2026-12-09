@@ -27,7 +27,7 @@ fs.mkdirSync(output, { recursive: true });
   await page.getByRole('button', {name: 'Save connection'}).click();
   await page.getByRole('cell', {name:connectionName, exact:true}).waitFor();
   await page.getByRole('link', {name: 'Configurations', exact:true}).click();
-  await page.getByRole('link', {name: 'Configure lab'}).click();
+  await page.locator('a[href="#new/windows-standalone-aws"]').click();
   await page.getByLabel(/^Deployment name/).fill('UI smoke test');
   await page.getByLabel('Deployment availability zone').selectOption('us-east-1a');
   await page.getByLabel('Your Windows 11 AMI').fill('ami-0123456789abcdef0');

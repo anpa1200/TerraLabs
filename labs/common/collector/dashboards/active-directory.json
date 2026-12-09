@@ -1,0 +1,291 @@
+{
+  "title": "TerraLabs \u00b7 Active Directory \u00b7 {{LAB_ID}}",
+  "description": "AD authentication, privileged accounts, directory changes and DNS. Observed activity requires investigation; these searches are not attack verdicts.",
+  "query": {
+    "language": "kql",
+    "expression": "lab.id.keyword: \"{{LAB_ID}}\""
+  },
+  "time_range": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh_interval": {
+    "pause": false,
+    "value": 60000
+  },
+  "options": {
+    "use_margins": true,
+    "sync_colors": true
+  },
+  "pinned_panels": [
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "data_view_id": "range-windows",
+        "field_name": "host.name",
+        "title": "Endpoint",
+        "values_source": "field",
+        "use_global_filters": true
+      }
+    },
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "data_view_id": "range-windows",
+        "field_name": "event.dataset",
+        "title": "Log source",
+        "values_source": "field",
+        "use_global_filters": true
+      }
+    }
+  ],
+  "panels": [
+    {
+      "type": "markdown",
+      "config": {
+        "content": "## Active Directory investigation\n30 regular + 10 delegated operators + 3 Domain Admins + 1 forest administrator. Use the host filter for DC01 or WIN01. Inspect event.original and winlog.event_data for the complete evidence. Ticket requests and replication-right access can be legitimate. No attacks run during deployment."
+      },
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Observed domain activity",
+        "layers": [
+          {
+            "type": "bar_horizontal",
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "sampling": 1,
+            "x": {
+              "operation": "filters",
+              "filters": [
+                {
+                  "label": "Kerberos tickets",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: (4768 OR 4769 OR 4770))"
+                  }
+                },
+                {
+                  "label": "Failed logons / NTLM validation",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: (4625 OR 4771 OR 4776))"
+                  }
+                },
+                {
+                  "label": "Special privileges / explicit credentials",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: (4672 OR 4648))"
+                  }
+                },
+                {
+                  "label": "User lifecycle",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: (4720 OR 4722 OR 4723 OR 4724 OR 4725 OR 4726 OR 4738 OR 4740 OR 4767))"
+                  }
+                },
+                {
+                  "label": "Group membership",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: (4728 OR 4729 OR 4732 OR 4733 OR 4756 OR 4757))"
+                  }
+                },
+                {
+                  "label": "Directory changes",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: (5136 OR 5137 OR 5139 OR 5141))"
+                  }
+                },
+                {
+                  "label": "Directory rights access",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: 4662)"
+                  }
+                },
+                {
+                  "label": "Audit policy / log clearing",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: (4719 OR 1102))"
+                  }
+                },
+                {
+                  "label": "Object and share access",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: (4663 OR 5140 OR 5145))"
+                  }
+                },
+                {
+                  "label": "DNS activity",
+                  "filter": {
+                    "language": "kql",
+                    "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: (windows.dns_server OR windows.dns_debug))"
+                  }
+                }
+              ]
+            },
+            "y": [
+              {
+                "operation": "count",
+                "label": "Events"
+              }
+            ]
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 6,
+        "w": 48,
+        "h": 18
+      }
+    },
+    {
+      "type": "discover_session",
+      "config": {
+        "title": "Authentication and privilege evidence",
+        "tabs": [
+          {
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "query": {
+              "language": "kql",
+              "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: (4624 OR 4625 OR 4648 OR 4672 OR 4768 OR 4769 OR 4771 OR 4776))"
+            },
+            "column_order": [
+              "@timestamp",
+              "host.name",
+              "event.code",
+              "user.name",
+              "user.target.name",
+              "source.ip",
+              "message"
+            ],
+            "sort": [
+              {
+                "name": "@timestamp",
+                "direction": "desc"
+              }
+            ],
+            "rows_per_page": 25,
+            "sample_size": 500,
+            "row_height": 3,
+            "density": "compact"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 24,
+        "w": 48,
+        "h": 18
+      }
+    },
+    {
+      "type": "discover_session",
+      "config": {
+        "title": "Directory and account changes",
+        "tabs": [
+          {
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "query": {
+              "language": "kql",
+              "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: windows.security AND event.code: (4720 OR 4724 OR 4728 OR 4732 OR 4756 OR 4662 OR 5136 OR 5137 OR 5139 OR 5141))"
+            },
+            "column_order": [
+              "@timestamp",
+              "host.name",
+              "event.code",
+              "user.name",
+              "directory.object.dn",
+              "directory.attribute",
+              "message"
+            ],
+            "sort": [
+              {
+                "name": "@timestamp",
+                "direction": "desc"
+              }
+            ],
+            "rows_per_page": 25,
+            "sample_size": 500,
+            "row_height": 3,
+            "density": "compact"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 42,
+        "w": 48,
+        "h": 18
+      }
+    },
+    {
+      "type": "discover_session",
+      "config": {
+        "title": "DNS, object and share evidence",
+        "tabs": [
+          {
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "query": {
+              "language": "kql",
+              "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: (windows.dns_server OR windows.dns_debug) OR (event.dataset: windows.security AND event.code: (4663 OR 5140 OR 5145)))"
+            },
+            "column_order": [
+              "@timestamp",
+              "host.name",
+              "event.dataset",
+              "event.code",
+              "message"
+            ],
+            "sort": [
+              {
+                "name": "@timestamp",
+                "direction": "desc"
+              }
+            ],
+            "rows_per_page": 25,
+            "sample_size": 500,
+            "row_height": 3,
+            "density": "compact"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 60,
+        "w": 48,
+        "h": 18
+      }
+    }
+  ]
+}

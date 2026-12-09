@@ -23,17 +23,28 @@ function Get-VerifiedArchive($Package, [string]$Name) {
 }
 
 New-Item -ItemType Directory -Force "$root\buffer", "$root\Audited", "$root\Transcripts" | Out-Null
+if ($settings.telemetry_profile -eq 'domain') {
+    # Standard users can create their own transcripts without reading others' files.
+    # Parent bootstrap assets and credentials retain the original administrator ACL.
+    $transcriptAcl = Get-Acl "$root\Transcripts"
+    $authenticated = [Security.Principal.SecurityIdentifier]::new('S-1-5-11')
+    $creator = [Security.Principal.SecurityIdentifier]::new('S-1-3-0')
+    $transcriptAcl.SetAccessRule([Security.AccessControl.FileSystemAccessRule]::new($authenticated,[Security.AccessControl.FileSystemRights]'CreateFiles,CreateDirectories,ReadAttributes,ReadPermissions,Traverse',[Security.AccessControl.InheritanceFlags]::ContainerInherit,[Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow))
+    $transcriptAcl.SetAccessRule([Security.AccessControl.FileSystemAccessRule]::new($creator,[Security.AccessControl.FileSystemRights]::Modify,[Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit',[Security.AccessControl.PropagationFlags]::InheritOnly,[Security.AccessControl.AccessControlType]::Allow))
+    Set-Acl "$root\Transcripts" $transcriptAcl
+}
 $os = Get-CimInstance Win32_OperatingSystem
 if ($settings.windows_profile -eq 'windows-server-2025') {
-    if ($os.ProductType -ne 3 -or [int]$os.BuildNumber -lt 26100) { throw 'The selected profile requires Windows Server 2025.' }
+    if ($os.ProductType -notin @(2,3) -or [int]$os.BuildNumber -lt 26100) { throw 'The selected profile requires Windows Server 2025.' }
 } elseif (-not $settings.windows_profile -or $settings.windows_profile -eq 'windows11-byol') {
     if ($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 22000) { throw 'The supplied image is not Windows 11 client.' }
 } else { throw 'Unsupported Windows profile.' }
-if ((Get-CimInstance Win32_ComputerSystem).PartOfDomain) { throw 'The standalone lab requires a workgroup image; domain membership is not changed automatically.' }
+if ($settings.telemetry_profile -ne 'domain' -and (Get-CimInstance Win32_ComputerSystem).PartOfDomain) { throw 'The standalone lab requires a workgroup image; domain membership is not changed automatically.' }
 $secretJson = & $aws ssm get-parameter --name $settings.secret_parameter --with-decryption --query Parameter.Value --output text
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read the endpoint SSM parameter.' }
 Add-Type -AssemblyName System.Web.Extensions
 $secrets = [System.Web.Script.Serialization.JavaScriptSerializer]::new().DeserializeObject($secretJson)
+if ($settings.role -ne 'domain-controller') {
 # Avoid passing plaintext secrets as PowerShell cmdlet arguments (module logging captures those).
 $password = [Security.SecureString]::new()
 foreach ($character in $secrets.admin_password.ToCharArray()) { $password.AppendChar($character) }
@@ -44,6 +55,7 @@ else { New-LocalUser -Name $secrets.admin_username -Password $password -Descript
 $adminGroup = (Get-LocalGroup -SID 'S-1-5-32-544').Name
 if (-not (Get-LocalGroupMember $adminGroup | Where-Object { $_.SID -eq (Get-LocalUser $secrets.admin_username).SID })) {
     Add-LocalGroupMember -Group $adminGroup -Member $secrets.admin_username
+}
 }
 Set-PolicyValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections' 0
 Set-PolicyValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' 'UserAuthentication' 1
@@ -99,16 +111,22 @@ Get-VerifiedArchive $packages.sysmon 'sysmon'
 $sysmon = "$root\sysmon\Sysmon64.exe"
 $signature = Get-AuthenticodeSignature $sysmon
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft') { throw 'Sysmon Authenticode verification failed.' }
-if (Get-Service -Name Sysmon64,Sysmon -ErrorAction SilentlyContinue) { Invoke-Native $sysmon @('-accepteula','-c',"$PSScriptRoot\sysmon.xml") }
-else { Invoke-Native $sysmon @('-accepteula','-i',"$PSScriptRoot\sysmon.xml") }
+$sysmonConfig = if ($settings.telemetry_profile -eq 'domain') { "$PSScriptRoot\sysmon-domain.xml" } else { "$PSScriptRoot\sysmon.xml" }
+if (Get-Service -Name Sysmon64,Sysmon -ErrorAction SilentlyContinue) { Invoke-Native $sysmon @('-accepteula','-c',$sysmonConfig) }
+else { Invoke-Native $sysmon @('-accepteula','-i',$sysmonConfig) }
 
 $profile = Get-Content "$PSScriptRoot\channels.json" -Raw | ConvertFrom-Json
+if ($settings.role -eq 'domain-controller' -and $os.ProductType -eq 2) {
+    $domainChannels = Get-Content "$PSScriptRoot\channels-domain.json" -Raw | ConvertFrom-Json
+    $profile.required = @($profile.required) + @($domainChannels.required)
+    $profile.optional = @($profile.optional) + @($domainChannels.optional)
+}
 $available = @(Get-WinEvent -ListLog * -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LogName)
 $enabled = [System.Collections.Generic.List[string]]::new()
 $missing = [System.Collections.Generic.List[string]]::new()
 foreach ($channel in @($profile.required) + @($profile.optional)) {
     if ($available -contains $channel) {
-        if ($channel -in @('Security','System','Application','Windows PowerShell')) {
+        if ($channel -in @('Security','System','Application','Windows PowerShell','Directory Service','DNS Server','DFS Replication')) {
             Invoke-Native 'wevtutil.exe' @('sl', $channel, '/ms:134217728')
         } else {
             Invoke-Native 'wevtutil.exe' @('sl', $channel, '/e:true', '/ms:134217728')
@@ -133,8 +151,10 @@ if ($fluentService) { Stop-Service fluent-bit -Force }
 Get-VerifiedArchive $packages.fluent_bit 'fluent-bit'
 $fluent = (Get-ChildItem "$root\fluent-bit" -Filter fluent-bit.exe -Recurse | Select-Object -First 1).FullName
 if (-not $fluent) { throw 'Fluent Bit executable missing from package' }
-$content = Get-Content "$PSScriptRoot\fluent-bit.conf.template" -Raw
+$template = if ($settings.telemetry_profile -eq 'domain') { 'fluent-bit-domain.conf.template' } else { 'fluent-bit.conf.template' }
+$content = Get-Content "$PSScriptRoot\$template" -Raw
 $content = $content.Replace('@@CHANNELS@@', ($enabled -join ',')).Replace('@@LAB_ID@@', $settings.lab_id).Replace('@@COLLECTOR_IP@@', $settings.collector_ip).Replace('@@INGEST_PASSWORD@@', $secrets.ingest_password)
+$content = $content.Replace('@@OPERATIONAL_CHANNELS@@', (($enabled | Where-Object { $_ -notin @('Security','Microsoft-Windows-Sysmon/Operational') }) -join ',')).Replace('@@HOSTNAME@@', $env:COMPUTERNAME).Replace('@@ROLE@@', [string]$settings.role)
 [IO.File]::WriteAllText("$root\fluent-bit.conf", $content, [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText("$root\parsers.conf", "[PARSER]`n    Name json`n    Format json`n", [Text.UTF8Encoding]::new($false))
 Invoke-Native $fluent @('--dry-run','-c',"$root\fluent-bit.conf")

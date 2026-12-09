@@ -102,7 +102,7 @@ async function newDeployment(id, sourceId = null) {
     seed.warnings.forEach(message => app.append(notice('Review before redeploying', message)));
   }
   app.append($('a', {class: 'guide-context-link', href: `#lab/${lab.id}`}, 'View lab description & architecture →'));
-  app.append($('div', {class: 'steps'}, $('span', {}, '01  Configure'), $('span', {}, '02  Check AWS & quotas'), $('span', {}, '03  Review plan'), $('span', {}, '04  Allocate host & deploy'), $('span', {}, '05  Verify telemetry')));
+  app.append($('div', {class: 'steps'}, $('span', {}, '01  Configure'), $('span', {}, '02  Check AWS & quotas'), $('span', {}, '03  Review plan'), $('span', {}, lab.host_first ? '04  Allocate host & deploy' : '04  Deploy infrastructure'), $('span', {}, '05  Verify telemetry')));
   if (!connections.length) { app.append(notice('Connect AWS first', 'Add credentials for your lab account before configuring a deployment.'), $('a', {class: 'button', href: '#connections'}, 'Add cloud connection →')); return; }
   const form = $('form');
   const name = $('input', {id: 'deployment-name', required: true, maxlength: 100, placeholder: 'e.g. Endpoint investigation 01'});
@@ -201,7 +201,7 @@ async function newDeployment(id, sourceId = null) {
   const preset = lab.capacity_presets?.length ? $('select', {id: 'capacity-preset'}, lab.capacity_presets.map(p => $('option', {value: p.id}, p.label)), $('option', {value: 'custom'}, 'Custom · Choose each capacity below')) : null;
   if (preset) {
     preset.value = lab.capacity_presets.find(p => Object.entries(p.values).every(([key,value]) => String(valueOf(inputs.get(key))) === String(value)))?.id || 'custom';
-    groups.get('Capacity')?.unshift(field('Capacity preset', preset, 'Presets set the VM sizes and disks below. Windows still incurs a whole Dedicated Host charge.', false));
+    groups.get('Capacity')?.unshift(field('Capacity preset', preset, lab.host_first ? 'Presets set the VM sizes and disks below. Windows still incurs a whole Dedicated Host charge.' : 'Presets set the DC, endpoint and collector sizes. All three use standard On-Demand tenancy.', false));
     preset.addEventListener('change', () => {
       const selected = lab.capacity_presets.find(p => p.id === preset.value);
       if (!selected) return;
@@ -242,7 +242,7 @@ async function newDeployment(id, sourceId = null) {
     e.preventDefault();
     if (submitting) return;
     if (placement && !placement.valid()) { error.textContent = 'Load AWS placement and choose an available region and zone before continuing.'; return; }
-    if (quotaGate && !quotaGate.valid()) { error.textContent = 'Resolve the Dedicated Host and service quota checks before saving this lab.'; return; }
+    if (quotaGate && !quotaGate.valid()) { error.textContent = 'Resolve the AWS capacity and service quota checks before saving this lab.'; return; }
     submitting = true; submissionState(); error.textContent = '';
     try {
       const variables = {};
@@ -278,17 +278,20 @@ async function newDeployment(id, sourceId = null) {
     placement = setupAwsPlacement({connection, region:regionEntry.input, zone:zoneEntry.input, defaultRegion:seed?.variables.aws_region ?? regionEntry.v.default, initialZone:seed?.variables.availability_zone, status, refresh, read:api,
       getTypes:() => {
         const windows = valueOf(inputs.get('windows_instance_type')), collector = valueOf(inputs.get('collector_instance_type'));
-        return [windows,collector].every(value => /^[a-z][a-z0-9-]{1,31}\.[a-z0-9]{1,32}$/.test(value)) ? {windows_instance_type:windows,collector_instance_type:collector} : null;
+        const dc = inputs.has('dc_instance_type') ? valueOf(inputs.get('dc_instance_type')) : null;
+        return [windows,collector,...(dc === null ? [] : [dc])].every(value => /^[a-z][a-z0-9-]{1,31}\.[a-z0-9]{1,32}$/.test(value)) ? {windows_instance_type:windows,collector_instance_type:collector,...(dc === null ? {} : {dc_instance_type:dc})} : null;
       },
-      typeControls:[preset, ...['windows_instance_type','collector_instance_type'].flatMap(key => [inputs.get(key).input,inputs.get(key).custom])], changed:() => { quotaGate?.update(); submissionState(); }});
+      typeControls:[preset, ...['windows_instance_type','collector_instance_type','dc_instance_type'].filter(key => inputs.has(key)).flatMap(key => [inputs.get(key).input,inputs.get(key).custom])], changed:() => { quotaGate?.update(); submissionState(); }});
     submissionState();
   }
-  if (lab.id === 'windows-standalone-aws' && placement) {
+  if ((lab.aws_readiness || lab.id === 'windows-standalone-aws') && placement) {
     const getSelection = () => {
       if (!placement.regionReady()) return null;
       const windowsType = valueOf(inputs.get('windows_instance_type')), collectorType = valueOf(inputs.get('collector_instance_type'));
       if (![windowsType, collectorType].every(t => /^[a-z][a-z0-9-]{1,31}\.[a-z0-9]{1,32}$/.test(t))) return null;
-      return {connection_id:connection.value, lab_id:lab.id, aws_region:regionEntry.input.value, windows_instance_type:windowsType, collector_instance_type:collectorType};
+      const dc = inputs.has('dc_instance_type') ? valueOf(inputs.get('dc_instance_type')) : null;
+      if (dc !== null && !/^[a-z][a-z0-9-]{1,31}\.[a-z0-9]{1,32}$/.test(dc)) return null;
+      return {connection_id:connection.value, lab_id:lab.id, aws_region:regionEntry.input.value, windows_instance_type:windowsType, collector_instance_type:collectorType,...(dc === null ? {} : {dc_instance_type:dc})};
     };
     quotaGate = setupConfigurationQuotas({ui:{$, button, notice, field, table, badge, formatDate}, getSelection, read:api, post, changed:submissionState, toast});
     inputs.get('collector_instance_type').container.closest('.panel').after(quotaGate.element);
@@ -368,7 +371,7 @@ async function deploymentPage(id, version, refresh) {
   }
   const destruction = panel($('div', {class: 'cleanup-heading'}, $('div', {}, $('p', {class: 'eyebrow'}, 'DECOMMISSION ENVIRONMENT'), $('h2', {}, 'Destroy lab & verify cleanup')), badge(d.cleanup?.report?.status || 'not_checked')));
   destruction.classList.add('cleanup-panel');
-  destruction.append($('p', {class: 'muted'}, cloudActivity ? `Delete the lab VMs, disks and collected logs, networking, artifact bucket and lab credentials.${externalHost ? '' : ' Release this deployment’s Dedicated Host after Windows is terminated, and verify its release.'} After AWS checks pass, remove this deployment’s local Terraform files and secret inputs; non-sensitive settings remain available for redeployment.` : 'Remove saved inputs and work files for a lab with no recorded cloud deployment. This does not perform or certify an AWS cleanup.'));
+  destruction.append($('p', {class: 'muted'}, cloudActivity ? `Delete the lab VMs, disks and collected logs, networking, artifact bucket and lab credentials.${externalHost || d.dedicated_host_ownership === 'none' ? '' : ' Release this deployment’s Dedicated Host after Windows is terminated, and verify its release.'} After AWS checks pass, remove this deployment’s local Terraform files and secret inputs; non-sensitive settings remain available for redeployment.` : 'Remove saved inputs and work files for a lab with no recorded cloud deployment. This does not perform or certify an AWS cleanup.'));
   if (!cloudActivity && !closed) destruction.append(notice('This lab has not been deployed', 'No apply was requested through TerraLabs and no cloud resources were recorded. Cloud cleanup verification is not applicable. Discard removes local inputs and work files only; it is blocked if the worker finds Terraform state or a backup.'));
   destruction.append($('div', {class: 'cleanup-retained'}, $('strong', {}, 'Retained outside the lab’s ownership'), $('p', {}, `${externalHost ? 'Your supplied Dedicated Host remains allocated and may continue billing. ' : ''}The source ${d.windows_profile === 'windows-server-2025' ? 'AWS' : 'BYOL'} AMI and its original snapshots; the shared AWS connection; non-sensitive settings for redeployment; redacted run history and the cleanup report. Passwords are not retained in reusable settings. External backups and exported evidence are outside verification.`)));
   if (d.cleanup?.retained?.length) destruction.append(table(['Retained resource', 'Identifier', 'Reason'], d.cleanup.retained.map(r => [r.kind, $('code', {}, r.id), r.reason])));
@@ -394,7 +397,7 @@ async function deploymentPage(id, version, refresh) {
   const captureGaps = d.cleanup?.capture_checks?.filter(c => c.status === 'unknown') || [];
   if (captureGaps.length && cloudActivity) destruction.append(notice('Inventory gaps must be resolved before deletion', 'These read checks failed. Correct the permissions or connectivity and generate a new destroy plan.'), table(['Inventory check', 'Issue'], captureGaps.map(c => [c.check, c.detail])));
   const report = d.cleanup?.report;
-  if (cloudActivity && !externalHost) {
+  if (cloudActivity && !externalHost && d.dedicated_host_ownership !== 'none') {
     const hosts = (report?.checks || []).filter(c => c.kind === 'aws_ec2_host');
     const activeCleanup = d.jobs.some(j => ['destroy','verify-cleanup'].includes(j.operation) && ['queued','running'].includes(j.status));
     const phases = {terminating_windows:'Terminating Windows before host release', releasing_host:'Releasing Dedicated Host through Terraform', verifying_host_release:'Terraform finished host deletion; waiting for AWS verification', verifying_cleanup:'Verifying host release and remaining AWS resources'};
@@ -458,8 +461,8 @@ async function deploymentPage(id, version, refresh) {
       output.append($('div', {class: 'kv'}, $('span', {}, 'Kibana dashboard'), $('a', {href: origin + item.path, target: '_blank', rel: 'noopener noreferrer'}, item.title + ' ↗')));
     });
   }
-  const ready = panel($('h2', {}, 'Telemetry readiness'), $('p', {class: 'muted'}, 'Requires a fresh endpoint report and Security, Sysmon, and Defender events in Elasticsearch. New collectors also verify Kibana and both baseline dashboards.'));
-  for (const [role, label] of [['collector', 'ELK collector'], ['windows', 'Windows endpoint']]) {
+  const ready = panel($('h2', {}, 'Telemetry readiness'), $('p', {class: 'muted'}, 'Requires fresh reports from every Windows machine, working protection and logging services, and per-host event delivery. Domain labs also verify AD, DNS, the endpoint trust and account counts. The collector checks Kibana dashboards and ingestion freshness.'));
+  for (const [role, label] of [['collector', 'ELK collector'], ['windows', 'Windows endpoint'], ['dc', 'Domain controller']]) {
     const report = d.readiness[role];
     if (report?.status === 'failed') ready.append(notice(`${label} startup failed`, report.error || `Failed during ${report.stage || 'initialization'}${report.exit_code != null ? ` (exit ${report.exit_code}, line ${report.line ?? '?'})` : ''}. Repair startup before retrying the readiness check.`));
   }
@@ -483,20 +486,21 @@ function renderPreparation(d, busy, operate) {
   const report = d.workflow?.prerequisites, snapshot = d.workflow?.resources;
   const host = snapshot?.resources?.find(r => r.type === 'aws_ec2_host');
   const phase = d.workflow?.phase || 'not_checked';
+  const domain = d.lab_id === 'windows-domain-aws';
   const box = panel($('div', {class:'cleanup-heading'}, $('h2', {}, 'AWS readiness & deployment flow'), badge(busy ? phase : report ? report.ready ? 'checks_passed' : 'blocked' : 'not_checked')));
   box.classList.add('preparation-panel');
   box.append($('ol', {class:'workflow-steps'},
     $('li', {}, $('strong', {}, '1 · AWS readiness'), $('span', {}, report ? report.ready ? 'Read checks passed' : 'Resolve blocked or unknown checks' : 'Check account, image, placement and quotas')),
     $('li', {}, $('strong', {}, '2 · Review plan'), $('span', {}, d.status === 'planned' ? 'Saved plan ready for review' : 'Generate a saved Terraform plan')),
-    $('li', {}, $('strong', {}, '3 · Allocate host'), $('span', {}, host?.id || d.outputs.dedicated_host_id || (phase === 'allocating_host' && busy ? 'Allocating through Terraform…' : 'Starts when you apply the plan'))),
+    $('li', {}, $('strong', {}, domain ? '3 · Start instances' : '3 · Allocate host'), $('span', {}, domain ? 'DC + endpoint + ELK; no Dedicated Host' : host?.id || d.outputs.dedicated_host_id || (phase === 'allocating_host' && busy ? 'Allocating through Terraform…' : 'Starts when you apply the plan'))),
     $('li', {}, $('strong', {}, '4 · Build lab'), $('span', {}, snapshot?.resources?.length ? `${snapshot.resources.length} AWS resources recorded in state` : 'Windows, ELK, storage and networking')),
     $('li', {}, $('strong', {}, '5 · Verify telemetry'), $('span', {}, d.status === 'ready' ? 'Telemetry verified' : 'Check live endpoint and log delivery')),
     $('li', {}, $('strong', {}, '6 · Destroy & verify'), $('span', {}, 'Remove owned resources, then verify absence'))));
-  box.append($('p', {class:'muted'}, 'Checks are read-only. Quotas are checked again before apply. New configurations allocate the Dedicated Host before creating other AWS resources; a host allocation failure stops the rest of that deployment.'));
-  if (!report) box.append(notice('Start with Check AWS readiness', 'The worker checks the selected account/region, exact host-family quota, collector vCPU quota, current usage, image and instance compatibility. Generate plan also runs these checks automatically.'));
+  box.append($('p', {class:'muted'}, domain ? 'Read-only checks include regional On-Demand quota for all three VMs. Apply creates the infrastructure; guest tasks then promote the DC and join the endpoint across reboots.' : 'Checks are read-only. Quotas are checked again before apply. New configurations allocate the Dedicated Host before creating other AWS resources; a host allocation failure stops the rest of that deployment.'));
+  if (!report) box.append(notice('Start with Check AWS readiness', domain ? 'The worker checks account, region, all three instance types and total On-Demand vCPU demand. Generate plan repeats these checks automatically.' : 'The worker checks the selected account/region, exact host-family quota, collector vCPU quota, current usage, image and instance compatibility. Generate plan also runs these checks automatically.'));
   if (report) {
     box.append($('p', {class:'muted'}, `Account ${report.account} · ${report.region} · Checked ${formatDate(report.checked_at)}`));
-    if (!report.host_first) box.append(notice('Older configuration snapshot', 'This deployment retains its original Terraform dependency order. Quota checks apply, but host allocation may run alongside other resources. New deployments use the host-first configuration.'));
+    if (!report.host_first && !domain) box.append(notice('Older configuration snapshot', 'This deployment retains its original Terraform dependency order. Quota checks apply, but host allocation may run alongside other resources. New deployments use the host-first configuration.'));
     if (report.compatibility) box.append($('p', {class: report.compatibility.status === 'passed' ? 'muted' : 'inline-error'}, `Compatibility: ${report.compatibility.detail}`));
     if (report.state_error) box.append($('p', {class:'inline-error'}, report.state_error));
     const quotas = $('div', {class:'quota-cards'});

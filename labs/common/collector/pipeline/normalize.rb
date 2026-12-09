@@ -22,6 +22,9 @@ def filter(event)
   event.set('[winlog][provider_name]', provider) if provider
   event.set('[winlog][record_id]', system['EventRecordID'].to_s)
   event.set('[host][name]', system['Computer']) if system['Computer']
+  event.set('[host][name]', raw['host_name']) if raw['host_name']
+  event.set('[winlog][computer_name]', system['Computer']) if system['Computer']
+  event.set('[lab][role]', raw['host_role']) if raw['host_role']
   event.set('[host][os][type]', 'windows')
   timestamp = system.fetch('TimeCreated', {})['SystemTime']
   if timestamp
@@ -35,6 +38,12 @@ def filter(event)
               'windows.defender'
             elsif channel == 'Security'
               'windows.security'
+            elsif channel == 'Directory Service'
+              'windows.directory_service'
+            elsif channel == 'DNS Server' || channel.to_s.include?('DNSServer')
+              'windows.dns_server'
+            elsif channel == 'DFS Replication'
+              'windows.dfs_replication'
             else
               'windows.operational'
             end
@@ -47,6 +56,9 @@ def filter(event)
     data[item['Name']] = item['content'].to_s
   end
   event.set('[winlog][event_data]', data)
+  # Some providers use UserData rather than EventData; preserve the structured
+  # source alongside event.original instead of silently dropping those fields.
+  event.set('[winlog][user_data]', xml['UserData']) if xml['UserData']
   mapping = {
     'Image' => '[process][executable]', 'NewProcessName' => '[process][executable]',
     'CommandLine' => '[process][command_line]', 'ParentImage' => '[process][parent][executable]',
@@ -56,6 +68,9 @@ def filter(event)
     'SubjectUserName' => '[user][name]', 'SubjectDomainName' => '[user][domain]',
     'SubjectUserSid' => '[user][id]'
   }
+  mapping.merge!({'TargetUserName'=>'[user][target][name]', 'TargetDomainName'=>'[user][target][domain]',
+                  'TargetSid'=>'[user][target][id]', 'TargetUserSid'=>'[user][target][id]',
+                  'ObjectDN'=>'[directory][object][dn]', 'AttributeLDAPDisplayName'=>'[directory][attribute]'})
   mapping.each { |from, to| event.set(to, data[from]) if data[from] && !data[from].empty? }
   {'ProcessId'=>'[process][pid]', 'NewProcessId'=>'[process][pid]', 'ParentProcessId'=>'[process][parent][pid]',
    'SourcePort'=>'[source][port]', 'DestinationPort'=>'[destination][port]'}.each do |from,to|
@@ -83,7 +98,7 @@ def filter(event)
   end
   event.set('[event][category]', ['process']) if dataset == 'windows.sysmon' && %w[1 5 8 10 25].include?(event_id.to_s)
   event.set('[event][category]', ['network']) if dataset == 'windows.sysmon' && %w[3 22].include?(event_id.to_s)
-  event.set('[event][category]', ['authentication']) if dataset == 'windows.security' && %w[4624 4625 4634 4648].include?(event_id.to_s)
+  event.set('[event][category]', ['authentication']) if dataset == 'windows.security' && %w[4624 4625 4634 4648 4768 4769 4771 4776].include?(event_id.to_s)
   event.set('[event][outcome]', 'failure') if event_id.to_s == '4625' && dataset == 'windows.security'
   event.set('[event][outcome]', 'success') if event_id.to_s == '4624' && dataset == 'windows.security'
   event.set('[event][category]', ['malware']) if dataset == 'windows.defender' && %w[1116 1117 1118 1119].include?(event_id.to_s)

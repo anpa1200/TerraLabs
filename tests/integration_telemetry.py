@@ -37,7 +37,9 @@ password = "local-fixture-only-not-a-real-secret"
     )
     + "\n"
 )
-(work / "settings.json").write_text(json.dumps({"retention_days": 7, "lab_id": "integration-fixture"}))
+(work / "settings.json").write_text(
+    json.dumps({"retention_days": 7, "lab_id": "integration-fixture", "telemetry_profile": "domain"})
+)
 (work / "certs").mkdir()
 work.chmod(0o755)
 for folder in ["es-data", "ls-data"]:
@@ -182,7 +184,7 @@ try:
     wait_for(lambda: request(18443, "/api/status"))
     subprocess.run(["python3", str(work / "configure-kibana.py")], cwd=work, env=env, check=True)
     # Exercise first boot before events exist, then a retry with an analyst edit.
-    baseline = definitions("integration-fixture")
+    baseline = definitions("integration-fixture", "domain")
     identifier = next(iter(baseline))
     customized = request(18443, f"/api/dashboards/{identifier}")["data"]
     customized["title"] = "Analyst customization retained on retry"
@@ -220,6 +222,25 @@ try:
             {"Scan ID": "synthetic-scan"},
         ),
     ]
+    domain_change = fixture(
+        "Microsoft-Windows-Security-Auditing",
+        "Security",
+        5136,
+        201,
+        {
+            "ObjectDN": "CN=user01,OU=Regular,OU=TerraLabs,DC=terralabs,DC=test",
+            "AttributeLDAPDisplayName": "description",
+            "SubjectUserName": "admin01",
+            "SubjectDomainName": "TERRALABS",
+        },
+    )
+    domain_change.update(host_name="DC01", host_role="domain-controller")
+    dns = fixture("Microsoft-Windows-DNSServer", "Microsoft-Windows-DNSServer/Audit", 515, 202, {})
+    dns.update(host_name="DC01", host_role="domain-controller")
+    dns["System"] = dns["System"].replace(
+        "<EventData></EventData>", "<UserData><Audit><Zone>terralabs.test</Zone></Audit></UserData>"
+    )
+    events += [domain_change, dns]
     wait_for(lambda: request(15044, "/events", events, user="fluentbit"))
     request(15044, "/events", events, user="fluentbit")  # replay exercises deterministic document IDs
     request(
@@ -229,7 +250,29 @@ try:
             "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "lab_id": "integration-fixture",
             "status": "ready",
+            "host": "WIN01",
         },
+        user="fluentbit",
+    )
+    collected = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    files = [
+        {
+            "log_source": source,
+            "log": "Synthetic raw line for " + source,
+            "source_file": "fixture.log",
+            "lab_id": "integration-fixture",
+            "host_name": "DC01",
+            "host_role": "domain-controller",
+            "collected_at": collected,
+        }
+        for source in ("firewall", "powershell_transcript", "dns_debug")
+    ]
+    request(15044, "/events", files, user="fluentbit")
+    stale = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=30)).isoformat()
+    request(
+        15044,
+        "/events",
+        {"timestamp": stale, "lab_id": "integration-fixture", "host": "STALE-FIXTURE", "status": "ready"},
         user="fluentbit",
     )
     try:
@@ -244,7 +287,7 @@ try:
         hits = request(
             19200, "/logs-windows-*/_search", {"size": 20, "query": {"match_all": {}}}, method="POST"
         )["hits"]["hits"]
-        return hits if len(hits) >= 4 else None
+        return hits if len(hits) >= 10 else None
 
     hits = wait_for(indexed, 90)
     docs = [hit["_source"] for hit in hits]
@@ -262,6 +305,22 @@ try:
         and "_xmlparsefailure" not in d.get("tags", [])
         for d in docs
     )
+    change = next(d for d in docs if d.get("event", {}).get("code") == "5136")
+    assert change["host"]["name"] == "DC01" and change["lab"]["role"] == "domain-controller"
+    assert (
+        change["directory"]["attribute"] == "description"
+        and "CN=user01" in change["directory"]["object"]["dn"]
+    )
+    dns_doc = next(d for d in docs if d.get("event", {}).get("dataset") == "windows.dns_server")
+    assert dns_doc["winlog"]["user_data"]["Audit"]["Zone"] == "terralabs.test"
+    for source in ("firewall", "powershell_transcript", "dns_debug"):
+        raw = next(d for d in docs if d.get("event", {}).get("dataset") == "windows." + source)
+        assert (
+            raw["event"]["original"] == "Synthetic raw line for " + source and raw["host"]["name"] == "DC01"
+        )
+    stale_doc = next(d for d in docs if d.get("host", {}).get("name") == "STALE-FIXTURE")
+    assert stale_doc["event"]["ingestion_delay_seconds"] >= 1790
+    assert all("_dateparsefailure" not in d.get("tags", []) for d in docs)
     view = request(18443, "/api/data_views/data_view/range-windows")
     assert view["data_view"]["title"] == "logs-windows-*"
     dashboard_checks = []

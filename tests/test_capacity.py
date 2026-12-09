@@ -7,7 +7,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from app import capacity, config, worker
-from app.catalog import get_catalog
+from app.catalog import get_lab
 from app.db import Deployment, Job, RunContext, Session
 
 ACCOUNT = "123456789012"
@@ -361,7 +361,7 @@ def test_apply_rechecks_quota_after_successful_saved_plan(client, deployment, mo
 
 
 def test_host_failure_saves_partial_resources_and_specific_guidance(client, deployment, monkeypatch):
-    lab = get_catalog()[0]
+    lab = get_lab("windows-standalone-aws")
     base = config.DATA / "deployments" / deployment
     shutil.copytree(config.CATALOG, base / "catalog", ignore=worker.ignore_catalog_files)
     shutil.copytree(base / "catalog", base / "work")

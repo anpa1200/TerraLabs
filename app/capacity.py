@@ -207,11 +207,30 @@ def check_capacity(session, variables, account, existing=None, planned_changes=N
             "Non-released hosts owned by this account in the selected family; includes hosts awaiting recovery/release. An available host already in this deployment's state is reused.",
         )
 
-    row("dedicated_hosts", f"Running Dedicated {family} Hosts", host_usage)
+    domain = bool(variables.get("dc_instance_type"))
+    if not domain:
+        row("dedicated_hosts", f"Running Dedicated {family} Hosts", host_usage)
+    else:
+        report["limitations"] = [
+            "Checks cover all three VMs in their regional On-Demand vCPU quota group; other service limits and physical EC2 capacity are not reserved.",
+            LIMITS[1],
+        ]
 
     group = quota_group(variables["collector_instance_type"])
 
     def instance_usage():
+        desired = {"module.collector": variables["collector_instance_type"]}
+        if domain:
+            desired.update(
+                {
+                    'module.domain_windows["dc"]': variables["dc_instance_type"],
+                    'module.domain_windows["windows"]': variables["windows_instance_type"],
+                }
+            )
+            if any(quota_group(t) != group for t in desired.values()):
+                raise ValueError(
+                    "All domain lab instance types must share the Standard On-Demand quota group"
+                )
         instances = [
             i
             for reservation in pages(
@@ -225,7 +244,7 @@ def check_capacity(session, variables, account, existing=None, planned_changes=N
             and i.get("Placement", {}).get("Tenancy") != "host"
             and quota_group(i["InstanceType"]) == group
         ]
-        types = sorted({variables["collector_instance_type"], *[i["InstanceType"] for i in instances]})
+        types = sorted({*desired.values(), *[i["InstanceType"] for i in instances]})
         sizes = {}
         for offset in range(0, len(types), 100):
             for t in ec2.describe_instance_types(InstanceTypes=types[offset : offset + 100])["InstanceTypes"]:
@@ -239,10 +258,29 @@ def check_capacity(session, variables, account, existing=None, planned_changes=N
             )
             else sizes[variables["collector_instance_type"]]
         )
+        if domain:
+            additional = 0
+            replaced = {c["address"] for c in planned_changes or [] if c["action"] in {"create", "replace"}}
+            for module, instance_type in desired.items():
+                owned = {
+                    r["id"]
+                    for r in existing
+                    if r["type"] == "aws_instance" and r["module"] == module and not r.get("tainted")
+                }
+                if module + ".aws_instance.machine" in replaced:
+                    owned.clear()
+                if not any(
+                    i["InstanceId"] in owned
+                    and i["InstanceType"] == instance_type
+                    and i["State"]["Name"] in {"pending", "running"}
+                    for i in instances
+                ):
+                    additional += sizes[instance_type]
         return (
             used,
             additional,
-            "Default vCPUs for pending/running/stopping On-Demand instances in this quota group. Spot instances and Dedicated Host instances are excluded; stopping instances are counted conservatively.",
+            ("Lab requirement includes DC + member endpoint + ELK. " if domain else "")
+            + "Default vCPUs for pending/running/stopping On-Demand instances in this quota group. Spot instances and Dedicated Host instances are excluded; stopping instances are counted conservatively.",
         )
 
     row("collector_vcpus", group, instance_usage)

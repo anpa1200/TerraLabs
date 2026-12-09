@@ -51,12 +51,15 @@ request(
                         "properties": {
                             "code": {"type": "keyword"},
                             "dataset": {"type": "keyword"},
+                            "ingested": {"type": "date"},
+                            "ingestion_delay_seconds": {"type": "float"},
                             "original": {"type": "keyword", "index": False, "doc_values": False},
                         }
                     },
                     "winlog": {
                         "properties": {
                             "event_data": {"type": "flattened"},
+                            "user_data": {"type": "flattened"},
                             "channel": {"type": "keyword"},
                             "provider_name": {"type": "keyword"},
                             "record_id": {"type": "keyword"},
@@ -76,6 +79,18 @@ request(
                         }
                     },
                     "lab_health": {"type": "flattened"},
+                    "lab": {
+                        "properties": {
+                            "id": {"type": "text", "fields": {"keyword": {"type": "keyword"}}},
+                            "role": {"type": "keyword"},
+                        }
+                    },
+                    "directory": {
+                        "properties": {
+                            "object": {"properties": {"dn": {"type": "keyword"}}},
+                            "attribute": {"type": "keyword"},
+                        }
+                    },
                 },
             },
         },

@@ -172,7 +172,7 @@ export function renderLabGuide(lab) {
     el('div', {class: 'telemetry-coverage'}, guide.telemetry.map((source, i) => el('details', {class: 'guide-disclosure', open: i === 0},
       el('summary', {}, el('span', {class: 'source-number'}, String(i + 1).padStart(2, '0')), source.source),
       el('div', {class: 'coverage-body'}, el('h3', {}, 'Configuration'), paragraph(source.configuration), el('h3', {}, 'Investigation evidence'), paragraph(source.evidence), el('div', {class: 'coverage-limit'}, el('strong', {}, 'Coverage boundary'), paragraph(source.boundary)), queryBlock(source.query))))));
-  add('prerequisites', 'Before you deploy', 'Prepare the image and AWS placement before entering the deployment form.', list(lab.prerequisites));
+  add('prerequisites', 'Before you deploy', 'Review the image, identity and AWS placement requirements.', list(lab.prerequisites));
   if (guide.lifecycle) add('lifecycle', 'Deployment & investigation workflow', 'Infrastructure creation, operating-system initialization and verified telemetry are separate stages.',
     el('ol', {class: 'guide-timeline'}, guide.lifecycle.map((step, i) => el('li', {}, el('span', {class: 'timeline-step', 'aria-hidden': 'true'}, String(i + 1).padStart(2, '0')), el('div', {}, el('h3', {}, step.title), paragraph(step.text))))));
   if (guide.readiness) add('readiness', 'Readiness & validation', lab.validation_status,
@@ -183,6 +183,6 @@ export function renderLabGuide(lab) {
   if (guide.storage) add('data', 'Data, secrets & retention', '', noteCards(guide.storage));
   if (guide.limits) add('limits', 'Limits & future extensions', 'Use these boundaries when choosing this lab or planning a larger topology.', list(guide.limits));
   const nav = el('nav', {class: 'guide-toc', 'aria-label': 'Lab guide sections'}, sections.map(s => action(s.title, () => document.getElementById(`lab-${s.id}`).scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start'}), 'guide-toc-link')));
-  root.append(nav, ...sections.map(s => s.node), el('div', {class: 'guide-bottom'}, el('div', {}, el('h2', {}, 'Ready to configure this lab?'), paragraph('Supply your image, host and access details, then review the generated Terraform plan.')), el('a', {class: 'button', href: `#new/${lab.id}`}, 'Configure this lab →')));
+  root.append(nav, ...sections.map(s => s.node), el('div', {class: 'guide-bottom'}, el('div', {}, el('h2', {}, 'Ready to configure this lab?'), paragraph('Supply the configuration and access details, then review the generated Terraform plan.')), el('a', {class: 'button', href: `#new/${lab.id}`}, 'Configure this lab →')));
   return root;
 }

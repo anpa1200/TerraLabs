@@ -1,0 +1,4 @@
+{
+  "required": ["Directory Service", "DNS Server", "DFS Replication", "Microsoft-Windows-DNSServer/Audit"],
+  "optional": ["Active Directory Web Services", "Microsoft-Windows-Kerberos-Key-Distribution-Center/Operational", "Microsoft-Windows-GroupPolicy/Operational", "Microsoft-Windows-Security-Netlogon/Operational"]
+}

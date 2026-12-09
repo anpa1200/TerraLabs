@@ -28,7 +28,12 @@ def account_session(credentials, expected_account=None):
 
 
 def discover_placement(
-    credentials, expected_account=None, region=None, windows_instance_type=None, collector_instance_type=None
+    credentials,
+    expected_account=None,
+    region=None,
+    windows_instance_type=None,
+    collector_instance_type=None,
+    dc_instance_type=None,
 ):
     if bool(windows_instance_type) != bool(collector_instance_type):
         raise ValueError("Specify both Windows and ELK instance types for placement checks")
@@ -74,6 +79,8 @@ def discover_placement(
     if windows_instance_type:
         ec2 = session.client("ec2", region_name=region, config=SDK_CONFIG)
         requested = set([windows_instance_type, collector_instance_type])
+        if dc_instance_type:
+            requested.add(dc_instance_type)
         types = ec2.describe_instance_types(InstanceTypes=sorted(requested))["InstanceTypes"]
         host_supported = any(
             t.get("InstanceType") == windows_instance_type and t.get("DedicatedHostsSupported") for t in types
@@ -96,11 +103,15 @@ def discover_placement(
         for zone in result["zones"]:
             missing = sorted(requested - offerings.get(zone["name"], set()))
             zone.update(
-                compatible=not missing and host_supported,
+                compatible=not missing and (host_supported or bool(dc_instance_type)),
                 missing_instance_types=missing,
                 dedicated_hosts_supported=host_supported,
             )
         result["instance_types"] = {"windows": windows_instance_type, "collector": collector_instance_type}
+        if dc_instance_type:
+            result["instance_types"]["dc"] = dc_instance_type
+            result["checked_at"] = now().isoformat()
+            return result
         history = host_capacity_history(
             session.client("cloudtrail", region_name=region, config=SDK_CONFIG),
             account,

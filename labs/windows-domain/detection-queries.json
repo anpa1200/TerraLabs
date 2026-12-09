@@ -1,0 +1,46 @@
+{
+  "language": "KQL",
+  "scope": "Add lab.id.keyword: \"<deployment lab_id>\" and an explicit time range; these are investigation searches, not maliciousness verdicts.",
+  "queries": [
+    {
+      "name": "Kerberos tickets",
+      "query": "event.dataset: windows.security AND event.code: (4768 OR 4769 OR 4770)"
+    },
+    {
+      "name": "Failed logons / NTLM validation",
+      "query": "event.dataset: windows.security AND event.code: (4625 OR 4771 OR 4776)"
+    },
+    {
+      "name": "Special privileges / explicit credentials",
+      "query": "event.dataset: windows.security AND event.code: (4672 OR 4648)"
+    },
+    {
+      "name": "User lifecycle",
+      "query": "event.dataset: windows.security AND event.code: (4720 OR 4722 OR 4723 OR 4724 OR 4725 OR 4726 OR 4738 OR 4740 OR 4767)"
+    },
+    {
+      "name": "Group membership",
+      "query": "event.dataset: windows.security AND event.code: (4728 OR 4729 OR 4732 OR 4733 OR 4756 OR 4757)"
+    },
+    {
+      "name": "Directory changes",
+      "query": "event.dataset: windows.security AND event.code: (5136 OR 5137 OR 5139 OR 5141)"
+    },
+    {
+      "name": "Directory rights access",
+      "query": "event.dataset: windows.security AND event.code: 4662"
+    },
+    {
+      "name": "Audit policy / log clearing",
+      "query": "event.dataset: windows.security AND event.code: (4719 OR 1102)"
+    },
+    {
+      "name": "Object and share access",
+      "query": "event.dataset: windows.security AND event.code: (4663 OR 5140 OR 5145)"
+    },
+    {
+      "name": "DNS activity",
+      "query": "event.dataset: (windows.dns_server OR windows.dns_debug)"
+    }
+  ]
+}

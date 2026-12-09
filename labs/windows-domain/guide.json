@@ -1,0 +1,461 @@
+{
+  "schema_version": 1,
+  "summary": "A complete small AD DS environment: one domain controller, one joined Windows Server endpoint, 44 domain users and the existing ELK stack. Designed for repeatable, isolated detection testing with explicit telemetry coverage.",
+  "facts": [
+    {
+      "label": "Cloud machines",
+      "value": "3",
+      "detail": "DC + endpoint + ELK"
+    },
+    {
+      "label": "Domain users",
+      "value": "44",
+      "detail": "30 + 10 + 3 + 1"
+    },
+    {
+      "label": "Protection",
+      "value": "Defender on",
+      "detail": "No exclusions or attack payloads"
+    },
+    {
+      "label": "Placement",
+      "value": "On-Demand",
+      "detail": "No Dedicated Host"
+    }
+  ],
+  "overview": [
+    "This lab creates a new self-managed Active Directory forest using the reserved terralabs.test name by default. It uses official Amazon-owned Windows Server 2025 Full Base images for DC01 and WIN01. The endpoint is a Windows Server domain member; this version does not provide a Windows 11 client or Entra tenant.",
+    "The 44 users are distinct enabled human accounts. Each has its own generated 32-character password. Domain accounts are arranged into separate Regular, Privileged, Administrators and ForestAdministrators OUs beneath TerraLabs. Workstations and Groups have separate OUs. Built-in technical accounts exist in AD; the built-in Administrator is disabled once the lab administrators exist.",
+    "priv01\u2013priv10 belong to TL-Workstation-Admins: local administrator on WIN01 and helpdesk reset/unlock delegation only over the Regular OU. They cannot administer the DC through this delegation. admin01\u2013admin03 are Domain Admins. god-admin belongs to Domain Admins, Enterprise Admins and Schema Admins in this single-domain forest.",
+    "Bootstrap performs no attack simulations. It enables auditing and protection, generates benign startup/health events, creates the directory and joins the member. Use controlled, reversible actions and an explicit time window to validate queries before running a scenario. Public outbound HTTP/HTTPS enables updates; this VPC is not a malware detonation containment system."
+  ],
+  "architecture": {
+    "caption": "Reference diagram, not a live inventory. Default private addresses change with the selected VPC CIDR. Public IPs are assigned by AWS and shown after apply. Select a node for details.",
+    "views": [
+      {
+        "id": "domain",
+        "title": "Domain architecture",
+        "summary": "Three EC2 VMs in one account-enabled availability zone. AD traffic stays between lab security groups; TLS logs cross to the collector subnet.",
+        "width": 1120,
+        "height": 720,
+        "groups": [
+          {
+            "title": "ISOLATED LAB VPC \u00b7 10.60.0.0/16",
+            "subtitle": "All three instances use standard On-Demand tenancy; no Dedicated Host",
+            "x": 20,
+            "y": 175,
+            "width": 1080,
+            "height": 515
+          }
+        ],
+        "nodes": [
+          {
+            "id": "operator",
+            "title": "Your workstation",
+            "subtitle": "OPERATOR /32",
+            "lines": [
+              "RDP to both Windows hosts",
+              "HTTPS to Kibana"
+            ],
+            "x": 420,
+            "y": 20,
+            "width": 280,
+            "height": 110,
+            "tone": "management",
+            "description": "The local Docker UI manages Terraform. Your public IPv4 /32 is the only external management source.",
+            "bullets": [
+              "Plans require review before apply.",
+              "Credentials are retrieved from named SSM parameters, never public outputs."
+            ]
+          },
+          {
+            "id": "dc",
+            "title": "DC01 \u00b7 AD DS + DNS",
+            "subtitle": "WINDOWS SERVER 2025",
+            "lines": [
+              "10.60.20.11 \u00b7 one forest/domain",
+              "44 users \u00b7 delegated privileges",
+              "Defender / Sysmon / Fluent Bit"
+            ],
+            "x": 50,
+            "y": 255,
+            "width": 310,
+            "height": 150,
+            "tone": "management",
+            "description": "A self-managed DC permits AD DS authentication, permissions and directory auditing tests.",
+            "bullets": [
+              "30 user01\u2013user30; 10 priv01\u2013priv10; 3 admin01\u2013admin03; god-admin.",
+              "Directory SACLs cover changes and replication rights.",
+              "The built-in Administrator is disabled after provisioning."
+            ]
+          },
+          {
+            "id": "member",
+            "title": "WIN01 \u00b7 Domain member",
+            "subtitle": "WINDOWS SERVER 2025",
+            "lines": [
+              "10.60.20.10 \u00b7 DNS \u2192 DC01",
+              "Offline join + secure-channel check",
+              "Defender / Sysmon / Fluent Bit"
+            ],
+            "x": 50,
+            "y": 470,
+            "width": 310,
+            "height": 150,
+            "tone": "management",
+            "description": "The endpoint joins the domain with a machine-specific encrypted offline-join blob.",
+            "bullets": [
+              "No DC administrator password is delivered to this VM.",
+              "Privileged operators are local administrators here.",
+              "Regular users can RDP, but have no local admin membership."
+            ]
+          },
+          {
+            "id": "collector",
+            "title": "Shared ELK collector",
+            "subtitle": "AMAZON LINUX 2023",
+            "lines": [
+              "10.60.10.10 \u00b7 TLS ingestion 5044",
+              "Logstash \u2192 Elasticsearch \u2192 Kibana",
+              "4 dashboards \u00b7 encrypted data disk"
+            ],
+            "x": 730,
+            "y": 330,
+            "width": 330,
+            "height": 150,
+            "tone": "telemetry",
+            "description": "Same collector implementation and pinned stack as the standalone lab, with additional domain dashboards.",
+            "bullets": [
+              "Both Windows roles send event XML, health and file logs.",
+              "Each host must show fresh delivery independently.",
+              "Public ingress is HTTPS 443 from the operator only."
+            ]
+          },
+          {
+            "id": "secrets",
+            "title": "S3 + SSM",
+            "subtitle": "DEPLOYMENT OWNED",
+            "lines": [
+              "Assets / CA / separate reports",
+              "Per-role secrets + join blob"
+            ],
+            "x": 430,
+            "y": 550,
+            "width": 270,
+            "height": 110,
+            "tone": "bootstrap",
+            "description": "Private S3 artifacts and encrypted SSM parameters support setup and status.",
+            "bullets": [
+              "DC can read domain account secrets. Endpoint cannot.",
+              "DC can write only its join parameter.",
+              "Destroy removes the whole deployment namespace."
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "source": "operator",
+            "target": "dc",
+            "path": "M 420 75 H 200 V 255",
+            "label": "RDP 3389",
+            "label_x": 260,
+            "label_y": 65,
+            "tone": "management",
+            "dashed": false
+          },
+          {
+            "source": "operator",
+            "target": "member",
+            "path": "M 420 100 H 30 V 445 H 205 V 470",
+            "label": "RDP /32",
+            "label_x": 110,
+            "label_y": 435,
+            "tone": "management",
+            "dashed": false
+          },
+          {
+            "source": "operator",
+            "target": "collector",
+            "path": "M 700 75 H 900 V 330",
+            "label": "HTTPS 443",
+            "label_x": 940,
+            "label_y": 150,
+            "tone": "management",
+            "dashed": false
+          },
+          {
+            "source": "member",
+            "target": "dc",
+            "path": "M 205 470 V 405",
+            "label": "AD / DNS / Kerberos",
+            "label_x": 280,
+            "label_y": 445,
+            "tone": "management",
+            "dashed": false
+          },
+          {
+            "source": "dc",
+            "target": "collector",
+            "path": "M 360 335 H 730",
+            "label": "Fluent Bit \u00b7 TLS 5044",
+            "label_x": 545,
+            "label_y": 320,
+            "tone": "telemetry",
+            "dashed": false
+          },
+          {
+            "source": "member",
+            "target": "collector",
+            "path": "M 360 525 H 620 V 450 H 730",
+            "label": "Fluent Bit \u00b7 TLS 5044",
+            "label_x": 540,
+            "label_y": 510,
+            "tone": "telemetry",
+            "dashed": false
+          },
+          {
+            "source": "dc",
+            "target": "secrets",
+            "path": "M 360 385 H 470 V 550",
+            "label": "HTTPS / IAM",
+            "label_x": 430,
+            "label_y": 470,
+            "tone": "bootstrap",
+            "dashed": false
+          }
+        ]
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "DC01",
+      "role": "AD DS, DNS and forest time source",
+      "details": "Official Windows Server 2025. Retryable rename, promotion, reboot, SACLs, users, delegations and offline join provisioning. DNS forwards non-domain names to the VPC resolver; time uses Amazon Time Sync.",
+      "ownership": "Deployment-owned EC2, encrypted root disk, IAM role and DC secret."
+    },
+    {
+      "name": "WIN01",
+      "role": "Joined endpoint",
+      "details": "Official Windows Server 2025 member with local recovery administrator, scoped RDP, DNS pointing to DC01 and live secure-channel checks.",
+      "ownership": "Deployment-owned EC2, encrypted root disk, IAM role and local recovery secret."
+    },
+    {
+      "name": "ELK",
+      "role": "Investigation and storage",
+      "details": "The same pinned Elasticsearch, Logstash and Kibana stack as standalone. Adds Active Directory and Domain telemetry health dashboards alongside both existing baselines.",
+      "ownership": "Deployment-owned EC2, encrypted root/data disks, collector secret and IAM role."
+    },
+    {
+      "name": "44 accounts",
+      "role": "Four privilege tiers",
+      "details": "30 regular; 10 delegated workstation/helpdesk operators; 3 domain administrators; 1 forest administrator. Unique generated passwords stored in four tier-specific SecureString parameters.",
+      "ownership": "Objects inside this forest. No production AD or Entra connection."
+    },
+    {
+      "name": "Artifact and identity services",
+      "role": "Least-privilege bootstrap",
+      "details": "Private encrypted S3 assets/status; separate per-machine SSM secrets; Advanced SecureString offline join blob. Only the DC can read account-tier passwords, and the member can only read its local secret and join blob.",
+      "ownership": "Deployment-owned S3, IAM and SSM resources; removed by Terraform destroy."
+    }
+  ],
+  "sizing": [
+    {
+      "variable": "dc_instance_type",
+      "label": "DC capacity",
+      "unit": "",
+      "note": "At least 8 GiB RAM; standard tenancy."
+    },
+    {
+      "variable": "windows_instance_type",
+      "label": "Endpoint capacity",
+      "unit": "",
+      "note": "Standard tenancy; server licensing included in EC2 price."
+    },
+    {
+      "variable": "collector_instance_type",
+      "label": "ELK capacity",
+      "unit": "",
+      "note": "8 vCPU / 32 GiB default for two verbose Windows sources."
+    },
+    {
+      "variable": "collector_disk_gb",
+      "label": "ELK data disk",
+      "unit": "GB",
+      "note": "500 GB default; retention does not prevent a full disk."
+    },
+    {
+      "variable": "log_retention_days",
+      "label": "Retention",
+      "unit": "days",
+      "note": "Daily index deletion; export evidence before destroy or expiry."
+    }
+  ],
+  "network": [
+    [
+      "Operator /32",
+      "DC01 + WIN01",
+      "TCP 3389",
+      "RDP with NLA"
+    ],
+    [
+      "Operator /32",
+      "Kibana",
+      "TCP 443",
+      "TLS with generated lab CA"
+    ],
+    [
+      "WIN01 security group",
+      "DC01 security group",
+      "DNS 53 TCP/UDP, Kerberos 88 TCP/UDP, NTP 123 UDP, RPC 135 + 49152\u201365535 TCP, LDAP 389 TCP/UDP, SMB 445 TCP, password 464 TCP/UDP, GC 3268 TCP, ADWS 9389 TCP",
+      "Private AD service paths only; not public"
+    ],
+    [
+      "Both Windows groups",
+      "Collector",
+      "TCP 5044",
+      "Fluent Bit HTTP JSON over verified TLS"
+    ],
+    [
+      "All VMs",
+      "Internet",
+      "TCP 80/443",
+      "Bootstrap and updates; not destination-allowlisted"
+    ],
+    [
+      "DC01",
+      "Amazon Time Sync",
+      "UDP 123",
+      "169.254.169.123; members use domain time"
+    ]
+  ],
+  "telemetry": [
+    {
+      "source": "Windows Security and domain identity",
+      "configuration": "All available advanced audit subcategories enable success/failure on both hosts. Process command lines, account/group management, logons, Kerberos, NTLM, policy changes and object access are included. Security log: 1 GiB.",
+      "evidence": "4624/4625/4648/4672, 4688, 4720\u20134767, 4768/4769/4771/4776, 4719/1102, 5140/5145; original XML and event_data retained.",
+      "boundary": "Event IDs depend on the action and OS. Broad audit policy does not grant object-access visibility without a matching SACL. Initial account creation is routine setup, not an attack.",
+      "query": "event.dataset: windows.security"
+    },
+    {
+      "source": "Directory Service changes and SACLs",
+      "configuration": "DC-only Directory Service, DNS Server, DFS Replication and DNS Audit channels. Inheritable change SACLs on domain, configuration/schema roots, lab OUs, Users, Computers, DC OU, GPO container and AdminSDHolder; explicit protected-user/group SACLs; replication extended-right auditing on the domain root.",
+      "evidence": "4662, 5136, 5137, 5139, 5141; directory.object.dn and directory.attribute, with raw properties retained. SYSVOL writes receive a filesystem SACL.",
+      "boundary": "This records selected directory writes, permissions changes and replication rights, not every read of every attribute. Later protected objects or explicit SACL changes need verification.",
+      "query": "event.dataset: windows.security AND event.code: (4662 OR 5136 OR 5137 OR 5139 OR 5141)"
+    },
+    {
+      "source": "Defender and Sysmon on both hosts",
+      "configuration": "Defender realtime/behavior/IOAV/script protection remains enabled. Broad Sysmon event classes include process, network, image/driver, file, registry, pipe, WMI, DNS and tampering. SHA256 hashes; persistent service and retry configuration.",
+      "evidence": "windows.defender and windows.sysmon, with machine and role fields. A benign scan supplies initial Defender events.",
+      "boundary": "Defender Antivirus is not Defender for Endpoint/XDR. No EDR tenant onboarding or packet capture. Only Fluent Bit buffer/bookmark file IO is excluded in the domain Sysmon profile to reduce self-generated traffic; other events remain verbose.",
+      "query": "event.dataset: (windows.defender OR windows.sysmon)"
+    },
+    {
+      "source": "PowerShell and operational event channels",
+      "configuration": "Script-block, module and invocation logging plus transcription; shared Windows operational channels for tasks, WMI, WinRM, RDP, SMB, firewall, NTLM, LSA and policy. PowerShell transcript files are tailed by Fluent Bit.",
+      "evidence": "4103/4104 and operational event XML; windows.powershell_transcript contains raw transcript lines.",
+      "boundary": "Optional channels are collected only when present and are listed in coverage reports. AppLocker/WDAC logs do not imply enforcement policy. Transcripts can contain sensitive operator input.",
+      "query": "winlog.channel: *PowerShell* OR event.dataset: windows.powershell_transcript"
+    },
+    {
+      "source": "DNS and Windows Firewall file logs",
+      "configuration": "DC DNS query/response debug logging and DNS audit channel; allowed/dropped firewall logging on both hosts. Fluent Bit tails bounded files with persistent offsets.",
+      "evidence": "windows.dns_server, windows.dns_debug and windows.firewall; source_file paths and raw lines retained.",
+      "boundary": "File-log timestamps use collection time, and multiline records remain individual lines. DNS debug logging is high volume and sensitive. No network packet capture or universal ETW session capture.",
+      "query": "event.dataset: (windows.dns_server OR windows.dns_debug OR windows.firewall)"
+    },
+    {
+      "source": "Delivery, coverage and resource health",
+      "configuration": "Each host publishes one-minute health via Fluent Bit and separately to S3. Reports include protection/services, effective audit policy, enabled/missing channels, AD status, memory/disk and Fluent Bit counters. Inputs use separate event bookmarks and a 4 GiB filesystem queue.",
+      "evidence": "range.health, lab_health, event.ingested and event.ingestion_delay_seconds; DC and endpoint readiness cannot substitute for each other.",
+      "boundary": "Buffers and Windows logs are finite; outages and sustained volume can cause loss. Timestamp/queue counters require monitoring. Readiness verifies sampled event families, not every configured channel or every possible detection.",
+      "query": "event.dataset: range.health OR event.ingestion_delay_seconds > 60"
+    }
+  ],
+  "lifecycle": [
+    {
+      "title": "Configure",
+      "text": "Select account, region, compatible zone, three VM sizes, domain identity and operator /32. Quotas include all three On-Demand VMs."
+    },
+    {
+      "title": "Review and apply",
+      "text": "Generate a plan and review it. No Dedicated Host is allocated. AWS starts three VMs; this alone does not mean AD or telemetry is ready."
+    },
+    {
+      "title": "Initialize the forest",
+      "text": "DC installs shared telemetry before promotion, reboots, applies directory SACLs, creates users/delegation and publishes the machine-specific join blob."
+    },
+    {
+      "title": "Join the endpoint",
+      "text": "WIN01 waits for DC setup, sets DNS, consumes the protected offline join blob and reboots. It verifies its domain secure channel."
+    },
+    {
+      "title": "Verify and investigate",
+      "text": "Check telemetry. Require both fresh machine reports, DC service/account health, endpoint trust, per-host Security/Sysmon/Defender evidence and recent delivery. Four Kibana dashboards are verified by readback."
+    },
+    {
+      "title": "Destroy or redeploy",
+      "text": "Use the existing saved destroy-plan workflow. Verify all owned instances, disks, network, IAM, S3 and SSM resources are gone; preserve source AMIs and the local app. Redeploy uses non-secret saved inputs and generates new domain passwords."
+    }
+  ],
+  "readiness": {
+    "checks": [
+      "Fresh S3 reports from DC01, WIN01 and collector; matching deployment and host identity.",
+      "Defender, Sysmon and Fluent Bit active on both; effective broad audit policy and enabled channels checked.",
+      "DC AD/DNS/KDC/Netlogon/DFSR/ADWS/time services, SYSVOL/NETLOGON, DNS SRV, SACL presence and 44 enabled tier accounts.",
+      "WIN01 domain and secure channel healthy.",
+      "Per-host Security, Sysmon, Defender evidence; recent Security/Sysmon/operational events and source-timestamp heartbeat; DC Directory Service/DNS and initial provisioning evidence.",
+      "Kibana available, Elasticsearch not red, all four scoped dashboards readable."
+    ],
+    "local_validation": [
+      "Terraform validation and mock topology/secret/placement assertions.",
+      "Python tests for quotas, catalog, multi-host readiness and dashboard preservation.",
+      "PowerShell parsing and local synthetic ingestion checks; these do not execute AD DS."
+    ],
+    "not_verified": [
+      "First AWS deployment of this new domain topology.",
+      "Windows promotion/reboot/join, actual delegated rights, DNS diagnostics, SACL event generation and live event throughput.",
+      "Scenario detection accuracy; an event match is not proof of an attack."
+    ]
+  },
+  "exercises": [
+    {
+      "title": "Validate identity and event sources",
+      "text": "Use the ordinary user, delegated operator and domain administrator accounts for distinct approved actions. Filter by exact host, username and time; inspect source XML. Do not use production credentials.",
+      "query": "event.dataset: windows.security AND event.code: (4624 OR 4672 OR 4768 OR 4769)"
+    },
+    {
+      "title": "Check directory-change evidence",
+      "text": "Make a harmless description change on a test account and restore it. Verify 5136 on DC01, object DN, actor and the matching time window before relying on a directory detection.",
+      "query": "host.name: DC01 AND event.code: 5136"
+    },
+    {
+      "title": "Check delivery before testing",
+      "text": "Open Domain telemetry health. Confirm both machines have recent health plus event streams; investigate delayed or missing data before interpreting an empty search.",
+      "query": "event.dataset: range.health"
+    }
+  ],
+  "storage": [
+    {
+      "title": "Passwords and recovery",
+      "text": "Connection outputs show only SSM parameter names. Use your authorized AWS connection to retrieve tier credentials or endpoint local recovery details. god-admin is a high-impact forest account; each password is unique. Terraform state contains generated secrets and must remain protected."
+    },
+    {
+      "title": "Join material",
+      "text": "The DC publishes an encrypted machine-specific offline join blob. Only the endpoint can read it; temporary local files are deleted after use. The parameter remains until destroy for recovery. No enabled join service user is added to the 44-user inventory."
+    },
+    {
+      "title": "Evidence retention",
+      "text": "Logs use existing TLS/authenticated ELK ingestion and daily index retention. Export required evidence before destroy. Windows logs, transcripts, DNS/firewall files and Fluent Bit queues have finite capacity; this is not a lossless archive."
+    }
+  ],
+  "limits": [
+    "One DC is a single point of failure; no replication/HA test topology, second domain, trust, AD CS, Entra or MDE integration.",
+    "Server 2025 member endpoint only in this initial domain profile; Windows 11 BYOL remains in the standalone lab.",
+    "No intentionally vulnerable AD configuration, attack automation or automatic malware execution.",
+    "AD-related traffic is private, but public management IPs and outbound HTTP/HTTPS are used. Deploy only in an isolated lab account/network.",
+    "Initial DC provisioning evidence can age out under retention; readiness and investigations must account for the selected time window and absent quiet-channel events.",
+    "Guest execution and full telemetry volume must be accepted on the first real deployment; local mocks do not establish cloud readiness."
+  ]
+}

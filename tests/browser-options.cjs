@@ -33,7 +33,7 @@ const token = fs.readFileSync(path.join(root, '.env'), 'utf8').match(/^LAB_ADMIN
     await page.getByRole('button',{name:'Save connection'}).click();
     await page.getByRole('cell',{name:connectionName,exact:true}).waitFor();
     await page.getByRole('link',{name:'Configurations',exact:true}).click();
-    await page.getByRole('link',{name:'Configure lab'}).click();
+    await page.locator('a[href="#new/windows-standalone-aws"]').click();
     const ip = page.getByLabel('Your administrator public IP /32');
     await ip.waitFor();
     await page.waitForFunction(() => document.querySelector('#var-admin_allowed_cidr').value === '203.0.113.17/32');

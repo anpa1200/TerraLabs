@@ -3,7 +3,7 @@
   "name": "Windows endpoint \u00b7 Standalone",
   "description": "Choose Windows 11 BYOL or an official AWS Windows Server 2025 image. Each standalone endpoint has its own Dedicated Host and a separate ELK collector with Defender, Windows auditing, Sysmon and Fluent Bit telemetry. Includes automatically provisioned Windows security and common attack behavior dashboards.",
   "provider": "aws",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "host_first": true,
   "root": "aws",
   "identity": "Local accounts \u00b7 Workgroup",

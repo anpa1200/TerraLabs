@@ -1,0 +1,317 @@
+{
+  "id": "windows-domain-aws",
+  "name": "Active Directory \u00b7 DC + endpoint",
+  "description": "One AD domain controller, one joined Windows Server endpoint and the shared ELK stack. Includes 30 regular users, 10 delegated operators, 3 Domain Admins and 1 forest administrator; Defender, Sysmon, domain auditing and Fluent Bit on both Windows machines.",
+  "provider": "aws",
+  "version": "0.1.0",
+  "host_first": false,
+  "root": "aws",
+  "identity": "AD DS \u00b7 Single forest / domain",
+  "topology": [
+    "DC01 \u00b7 AD DS + DNS",
+    "WIN01 \u00b7 Domain member",
+    "ELK collector"
+  ],
+  "telemetry": [
+    "AD DS / DNS",
+    "Kerberos / NTLM",
+    "Windows Security",
+    "Defender",
+    "Sysmon",
+    "PowerShell",
+    "Firewall / transcripts"
+  ],
+  "validation_status": "Local validation only; first AWS domain promotion, join and end-to-end telemetry verification required.",
+  "prerequisites": [
+    "An AWS connection permitted to create EC2, VPC, IAM, S3 and SSM resources. Region and zone availability are checked for all three VM types.",
+    "Enough regional Standard On-Demand vCPUs for DC + endpoint + ELK. No Dedicated Host quota is needed for this lab.",
+    "Your public IPv4 /32 for RDP and Kibana. All domain service ports stay inside the VPC.",
+    "Allow first boot to install telemetry, promote and reboot the DC, provision users, and join/reboot the endpoint. AWS Windows Server, EC2, EBS and IPv4 charges apply."
+  ],
+  "fields": {
+    "lab_name": {
+      "label": "Lab resource prefix",
+      "group": "Basics"
+    },
+    "aws_region": {
+      "label": "AWS region",
+      "source": "aws_regions",
+      "group": "AWS placement"
+    },
+    "availability_zone": {
+      "label": "Deployment availability zone",
+      "source": "aws_availability_zones",
+      "group": "AWS placement"
+    },
+    "windows_instance_type": {
+      "label": "Member endpoint instance type",
+      "group": "Capacity",
+      "options": [
+        {
+          "value": "m6i.large",
+          "label": "m6i.large \u00b7 2 vCPU / 8 GiB RAM"
+        },
+        {
+          "value": "m6i.xlarge",
+          "label": "m6i.xlarge \u00b7 4 vCPU / 16 GiB RAM"
+        },
+        {
+          "value": "m6i.2xlarge",
+          "label": "m6i.2xlarge \u00b7 8 vCPU / 32 GiB RAM"
+        },
+        {
+          "value": "m6i.4xlarge",
+          "label": "m6i.4xlarge \u00b7 16 vCPU / 64 GiB RAM"
+        }
+      ],
+      "allow_custom": false
+    },
+    "collector_instance_type": {
+      "label": "ELK instance type",
+      "group": "Capacity",
+      "options": [
+        {
+          "value": "m6i.xlarge",
+          "label": "m6i.xlarge \u00b7 4 vCPU / 16 GiB RAM"
+        },
+        {
+          "value": "m6i.2xlarge",
+          "label": "m6i.2xlarge \u00b7 8 vCPU / 32 GiB RAM"
+        },
+        {
+          "value": "m6i.4xlarge",
+          "label": "m6i.4xlarge \u00b7 16 vCPU / 64 GiB RAM"
+        }
+      ],
+      "allow_custom": false
+    },
+    "admin_allowed_cidr": {
+      "label": "Your administrator public IP /32",
+      "group": "Access",
+      "auto_detect": "public_ipv4"
+    },
+    "windows_admin_username": {
+      "label": "Endpoint local recovery administrator",
+      "group": "Access"
+    },
+    "windows_admin_password": {
+      "password_requirements": {
+        "min_length": 16,
+        "max_length": 120,
+        "rules": [
+          {
+            "label": "an uppercase letter (A\u2013Z)",
+            "pattern": "[A-Z]"
+          },
+          {
+            "label": "a lowercase letter (a\u2013z)",
+            "pattern": "[a-z]"
+          },
+          {
+            "label": "a number (0\u20139)",
+            "pattern": "[0-9]"
+          },
+          {
+            "label": "a symbol",
+            "pattern": "[^a-zA-Z0-9]"
+          }
+        ]
+      },
+      "label": "Endpoint local recovery password",
+      "group": "Access"
+    },
+    "log_retention_days": {
+      "label": "Log retention (days)",
+      "group": "Telemetry",
+      "options": [
+        {
+          "value": 1,
+          "label": "1 days"
+        },
+        {
+          "value": 3,
+          "label": "3 days"
+        },
+        {
+          "value": 7,
+          "label": "7 days"
+        },
+        {
+          "value": 14,
+          "label": "14 days"
+        },
+        {
+          "value": 30,
+          "label": "30 days"
+        },
+        {
+          "value": 60,
+          "label": "60 days"
+        },
+        {
+          "value": 90,
+          "label": "90 days"
+        }
+      ],
+      "allow_custom": true
+    },
+    "collector_disk_gb": {
+      "label": "ELK data disk (GB)",
+      "group": "Capacity",
+      "options": [
+        {
+          "value": 100,
+          "label": "100 GB"
+        },
+        {
+          "value": 200,
+          "label": "200 GB"
+        },
+        {
+          "value": 500,
+          "label": "500 GB"
+        },
+        {
+          "value": 1000,
+          "label": "1000 GB"
+        }
+      ],
+      "allow_custom": true
+    },
+    "windows_disk_gb": {
+      "label": "Windows system disk (GB)",
+      "group": "Capacity",
+      "options": [
+        {
+          "value": 80,
+          "label": "80 GB"
+        },
+        {
+          "value": 100,
+          "label": "100 GB"
+        },
+        {
+          "value": 150,
+          "label": "150 GB"
+        },
+        {
+          "value": 200,
+          "label": "200 GB"
+        },
+        {
+          "value": 500,
+          "label": "500 GB"
+        }
+      ],
+      "allow_custom": true
+    },
+    "vpc_cidr": {
+      "label": "Lab network CIDR",
+      "group": "Advanced"
+    },
+    "tags": {
+      "label": "Additional resource tags",
+      "group": "Advanced"
+    },
+    "windows_profile": {
+      "label": "Windows image option",
+      "group": "Windows image",
+      "options": [
+        {
+          "value": "windows-server-2025",
+          "label": "Windows Server 2025 \u00b7 official AWS image"
+        }
+      ]
+    },
+    "dc_instance_type": {
+      "label": "Domain controller instance type",
+      "group": "Capacity",
+      "options": [
+        {
+          "value": "m6i.large",
+          "label": "m6i.large \u00b7 2 vCPU / 8 GiB RAM"
+        },
+        {
+          "value": "m6i.xlarge",
+          "label": "m6i.xlarge \u00b7 4 vCPU / 16 GiB RAM"
+        },
+        {
+          "value": "m6i.2xlarge",
+          "label": "m6i.2xlarge \u00b7 8 vCPU / 32 GiB RAM"
+        },
+        {
+          "value": "m6i.4xlarge",
+          "label": "m6i.4xlarge \u00b7 16 vCPU / 64 GiB RAM"
+        }
+      ],
+      "allow_custom": false
+    },
+    "dc_disk_gb": {
+      "label": "Domain controller system disk (GB)",
+      "group": "Capacity",
+      "options": [
+        {
+          "value": 80,
+          "label": "80 GB"
+        },
+        {
+          "value": 100,
+          "label": "100 GB"
+        },
+        {
+          "value": 150,
+          "label": "150 GB"
+        },
+        {
+          "value": 200,
+          "label": "200 GB"
+        },
+        {
+          "value": 500,
+          "label": "500 GB"
+        }
+      ],
+      "allow_custom": true
+    },
+    "domain_name": {
+      "label": "AD DNS domain",
+      "group": "Domain identity"
+    },
+    "domain_netbios_name": {
+      "label": "Domain logon prefix",
+      "group": "Domain identity"
+    }
+  },
+  "guide": "guide.json",
+  "deployment_notice": {
+    "title": "Three On-Demand VMs; no Dedicated Host",
+    "text": "AWS Windows Server 2025 licenses are included in the two Windows EC2 instances. Terraform also creates an ELK collector, encrypted disks, a private artifact bucket and encrypted parameters. Review the plan before applying. Destroy removes all deployment-owned resources and credentials."
+  },
+  "capacity_presets": [
+    {
+      "id": "recommended",
+      "label": "Recommended \u00b7 DC 2 vCPU + endpoint 2 vCPU + ELK 8 vCPU / 32 GiB",
+      "values": {
+        "dc_instance_type": "m6i.large",
+        "windows_instance_type": "m6i.large",
+        "collector_instance_type": "m6i.2xlarge",
+        "dc_disk_gb": 100,
+        "windows_disk_gb": 100,
+        "collector_disk_gb": 500
+      }
+    },
+    {
+      "id": "expanded",
+      "label": "Expanded \u00b7 DC 4 vCPU + endpoint 4 vCPU + ELK 16 vCPU / 64 GiB",
+      "values": {
+        "dc_instance_type": "m6i.xlarge",
+        "windows_instance_type": "m6i.xlarge",
+        "collector_instance_type": "m6i.4xlarge",
+        "dc_disk_gb": 150,
+        "windows_disk_gb": 150,
+        "collector_disk_gb": 1000
+      }
+    }
+  ],
+  "aws_readiness": true
+}

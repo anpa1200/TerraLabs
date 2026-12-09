@@ -12,7 +12,7 @@ from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 
 from app import cleanup, config, worker
-from app.catalog import get_catalog
+from app.catalog import get_lab
 from app.db import Cleanup, Connection, Deployment, Job, RedeployConfiguration, RunContext, Session
 from app.security import decrypt
 
@@ -361,7 +361,7 @@ def test_finish_cleanup_removes_secrets_only_after_verified_cloud_checks(
 @pytest.mark.parametrize("failure", [None, "capture", "apply", "release"])
 def test_worker_saved_destroy_captures_before_apply_then_verifies(client, deployment, monkeypatch, failure):
     base = config.DATA / "deployments" / deployment
-    lab = get_catalog()[0]
+    lab = get_lab("windows-standalone-aws")
     shutil.copytree(config.CATALOG, base / "catalog", ignore=worker.ignore_catalog_files)
     shutil.copytree(base / "catalog", base / "work")
     root = base / "work" / lab["root_relative"]

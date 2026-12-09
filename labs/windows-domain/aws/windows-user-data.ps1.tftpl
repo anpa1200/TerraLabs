@@ -1,0 +1,15 @@
+<powershell>
+$ErrorActionPreference = 'Stop'
+$root = 'C:\ProgramData\RangeLab'
+New-Item -ItemType Directory -Force -Path $root | Out-Null
+& icacls.exe $root /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Unable to secure the lab bootstrap directory' }
+[IO.File]::WriteAllBytes("$root\settings.json", [Convert]::FromBase64String('${settings_base64}'))
+[IO.File]::WriteAllBytes("$root\Initialize-Domain.ps1", [Convert]::FromBase64String('${bootstrap_base64}'))
+$action = New-ScheduledTaskAction -Execute 'PowerShell.exe' -Argument '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\ProgramData\RangeLab\Initialize-Domain.ps1'
+$triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 5)))
+$taskSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1)
+Register-ScheduledTask -TaskName 'RangeLab-DomainSetup' -Action $action -Trigger $triggers -Settings $taskSettings -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName 'RangeLab-DomainSetup'
+</powershell>
+<persist>true</persist>

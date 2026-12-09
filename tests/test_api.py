@@ -15,7 +15,7 @@ def test_private_api_and_public_health(client):
 
 
 def test_catalog_uses_terraform_variables(client):
-    lab = client.get("/api/catalog").json()[0]
+    lab = next(lab for lab in client.get("/api/catalog").json() if lab["id"] == "windows-standalone-aws")
     declarations = {v["name"]: v for v in lab["variables"]}
     assert declarations["windows_admin_password"]["required"]
     assert declarations["windows_admin_password"]["sensitive"]
@@ -156,7 +156,7 @@ def test_no_terraform_runs_in_api(client, deployment):
 
 
 def test_host_is_created_by_new_deployment_and_legacy_ownership_survives_purge(client, deployment):
-    lab = client.get("/api/catalog").json()[0]
+    lab = next(lab for lab in client.get("/api/catalog").json() if lab["id"] == "windows-standalone-aws")
     assert "dedicated_host_id" not in {v["name"] for v in lab["variables"]}
     assert lab["deployment_notice"]["title"] == "One Dedicated Host per deployment"
     assert client.get(f"/api/deployments/{deployment}").json()["dedicated_host_ownership"] == "deployment"

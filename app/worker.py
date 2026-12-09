@@ -357,6 +357,9 @@ def preflight_aws(session, variables):
     if profile not in {"windows11-byol", "windows-server-2025"}:
         raise ValueError("Unsupported Windows profile")
     server = profile == "windows-server-2025"
+    domain = bool(variables.get("dc_instance_type"))
+    if domain and not server:
+        raise ValueError("The AD lab requires the official Windows Server 2025 profile")
     target = variables["windows_instance_type"]
     if variables.get("dedicated_host_id"):
         # Preserve management of deployments pinned to the older supplied-host template.
@@ -381,9 +384,9 @@ def preflight_aws(session, variables):
             raise ValueError("Choose an available standard availability zone in the selected region")
         types = ec2.describe_instance_types(InstanceTypes=[target])["InstanceTypes"]
         windows = types[0] if types else {}
-        if not windows.get("DedicatedHostsSupported") or "x86_64" not in windows.get("ProcessorInfo", {}).get(
-            "SupportedArchitectures", []
-        ):
+        if (not domain and not windows.get("DedicatedHostsSupported")) or "x86_64" not in windows.get(
+            "ProcessorInfo", {}
+        ).get("SupportedArchitectures", []):
             raise ValueError("Windows instance type must support Dedicated Hosts and x86_64")
         if "uefi" not in windows.get("SupportedBootModes", []):
             raise ValueError("Windows instance type must support UEFI")
@@ -408,6 +411,30 @@ def preflight_aws(session, variables):
     if not images or images[0].get("Architecture") != "x86_64" or images[0].get("State") != "available":
         raise ValueError("Windows image must be an available x86_64 AMI in this region")
     image = images[0]
+    if domain:
+        dc_type = ec2.describe_instance_types(InstanceTypes=[variables["dc_instance_type"]])["InstanceTypes"][
+            0
+        ]
+        if (
+            "x86_64" not in dc_type.get("ProcessorInfo", {}).get("SupportedArchitectures", [])
+            or dc_type["MemoryInfo"]["SizeInMiB"] < 8192
+            or "uefi" not in dc_type.get("SupportedBootModes", [])
+        ):
+            raise ValueError("DC needs x86_64, UEFI and at least 8 GiB RAM")
+        if not ec2.describe_instance_type_offerings(
+            LocationType="availability-zone",
+            Filters=[
+                {"Name": "location", "Values": [variables["availability_zone"]]},
+                {"Name": "instance-type", "Values": [variables["dc_instance_type"]]},
+            ],
+        )["InstanceTypeOfferings"]:
+            raise ValueError("DC instance type is not offered in this availability zone")
+        if any(
+            m.get("DeviceName") == image.get("RootDeviceName")
+            and m.get("Ebs", {}).get("VolumeSize", 0) > variables["dc_disk_gb"]
+            for m in image.get("BlockDeviceMappings", [])
+        ):
+            raise ValueError("DC disk size cannot be smaller than the AMI root volume")
     if server and (
         not image.get("Name", "").startswith("Windows_Server-2025-English-Full-Base-")
         or image.get("Platform") != "windows"
@@ -446,7 +473,10 @@ def verify_telemetry(session, outputs, job_id):
     s3 = session.client("s3")
     bucket = outputs["artifact_bucket"]
     result = {}
-    for role in ("windows", "collector"):
+    hosts = outputs.get("telemetry_hosts") or {"windows": None}
+    if not isinstance(hosts, dict) or not hosts or not set(hosts) <= {"windows", "dc"}:
+        raise ValueError("Invalid telemetry host inventory")
+    for role in (*hosts, "collector"):
         try:
             response = s3.get_object(Bucket=bucket, Key=f"status/{role}.json")
             result[role] = json.loads(response["Body"].read(100_000))
@@ -466,18 +496,32 @@ def verify_telemetry(session, outputs, job_id):
         and collector.get("status") == "ready"
         and all(collector.get("channels", {}).get(c, False) for c in ("security", "sysmon", "defender"))
     )
+    if outputs.get("telemetry_profile") == "domain":
+        ready = ready and set(hosts) == {"dc", "windows"}
+        for role, hostname in hosts.items():
+            report = result[role]
+            ingestion = collector.get("hosts", {}).get(role, {})
+            ready = ready and (
+                report.get("fresh")
+                and report.get("status") == "ready"
+                and report.get("host", "").casefold() == hostname.casefold()
+                and report.get("lab_id") == outputs.get("lab_id")
+                and report.get("domain", {}).get("ready")
+                and ingestion.get("ready") is True
+            )
     result["ready"] = bool(ready)
     result["checked_at"] = now().isoformat()
     failures = []
-    for role, report in (("Windows", windows), ("Collector", collector)):
+    for role in (*hosts, "collector"):
+        report = result[role]
         if report.get("status") == "failed":
             detail = str(report.get("error") or report.get("stage") or "unknown startup stage")
             if report.get("exit_code") is not None:
                 detail += f" (exit {report['exit_code']}, line {report.get('line', '?')})"
-            failures.append(f"{role} startup failed: {detail}")
+            failures.append(f"{role.capitalize()} startup failed: {detail}")
     emit(
         job_id,
-        "Endpoint and all three telemetry families verified"
+        "All expected Windows hosts and collector telemetry verified"
         if ready
         else Redactor([])("; ".join(failures) + ". Repair startup before checking telemetry again.")
         if failures
@@ -497,7 +541,7 @@ def assess_readiness(session, variables, account, root, job_id, host_first, plan
         preflight_aws(CleanupSession(session), variables)
         report["compatibility"] = {
             "status": "passed",
-            "detail": "Image, zone, host support and instance sizing checks passed.",
+            "detail": "Image, zone, tenancy and all instance sizing checks passed.",
         }
     except (ClientError, BotoCoreError, ValueError) as error:
         report["compatibility"] = {"status": "blocked", "detail": str(error)}
@@ -723,7 +767,9 @@ def execute(job_id):
             if operation == "check-prerequisites":
                 emit(
                     job_id,
-                    "Read-only AWS readiness checks passed. Host allocation still occurs only when you apply a saved plan.",
+                    "Read-only AWS readiness checks passed. Instances are created only when you apply a saved plan."
+                    if variables.get("dc_instance_type")
+                    else "Read-only AWS readiness checks passed. Host allocation still occurs only when you apply a saved plan.",
                 )
                 with Session.begin() as s:
                     s.get(Job, job_id).status = "succeeded"

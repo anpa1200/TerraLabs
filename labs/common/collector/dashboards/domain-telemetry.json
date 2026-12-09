@@ -1,0 +1,261 @@
+{
+  "title": "TerraLabs \u00b7 Domain telemetry health \u00b7 {{LAB_ID}}",
+  "description": "Per-host delivery, lag, service health and raw file logs. Empty or stale data is a gap, not proof of absence of activity.",
+  "query": {
+    "language": "kql",
+    "expression": "lab.id.keyword: \"{{LAB_ID}}\""
+  },
+  "time_range": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh_interval": {
+    "pause": false,
+    "value": 60000
+  },
+  "options": {
+    "use_margins": true,
+    "sync_colors": true
+  },
+  "pinned_panels": [
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "data_view_id": "range-windows",
+        "field_name": "host.name",
+        "title": "Endpoint",
+        "values_source": "field",
+        "use_global_filters": true
+      }
+    },
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "data_view_id": "range-windows",
+        "field_name": "event.dataset",
+        "title": "Log source",
+        "values_source": "field",
+        "use_global_filters": true
+      }
+    }
+  ],
+  "panels": [
+    {
+      "type": "markdown",
+      "config": {
+        "content": "## Delivery and coverage\nBoth DC01 and WIN01 must report fresh heartbeats and recent Security, Sysmon and operational events. Check event.ingestion_delay_seconds and compare @timestamp (source) with event.ingested. File-log timestamps use collection time; original lines are preserved. Optional channels and SACL failures appear in lab_health.coverage. Quiet sources such as Defender need a benign scan to produce events."
+      },
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 6
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Telemetry volume by source",
+        "query": {
+          "language": "kql",
+          "expression": "*"
+        },
+        "layers": [
+          {
+            "type": "line",
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "sampling": 1,
+            "x": {
+              "operation": "date_histogram",
+              "field": "@timestamp",
+              "suggested_interval": "auto"
+            },
+            "y": [
+              {
+                "operation": "count",
+                "label": "Events"
+              }
+            ],
+            "breakdown_by": {
+              "operation": "terms",
+              "fields": [
+                "event.dataset"
+              ],
+              "limit": 10
+            }
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 15
+      }
+    },
+    {
+      "type": "vis",
+      "config": {
+        "type": "pie",
+        "title": "Log source distribution",
+        "data_source": {
+          "type": "data_view_reference",
+          "ref_id": "range-windows"
+        },
+        "metrics": [
+          {
+            "operation": "count"
+          }
+        ],
+        "group_by": [
+          {
+            "operation": "terms",
+            "fields": [
+              "event.dataset"
+            ],
+            "limit": 10
+          }
+        ]
+      },
+      "grid": {
+        "x": 24,
+        "y": 6,
+        "w": 24,
+        "h": 15
+      }
+    },
+    {
+      "type": "discover_session",
+      "config": {
+        "title": "Per-host health, counters and coverage",
+        "tabs": [
+          {
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "query": {
+              "language": "kql",
+              "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: range.health)"
+            },
+            "column_order": [
+              "@timestamp",
+              "host.name",
+              "lab_health.status",
+              "lab_health.domain.ready",
+              "lab_health"
+            ],
+            "sort": [
+              {
+                "name": "@timestamp",
+                "direction": "desc"
+              }
+            ],
+            "rows_per_page": 25,
+            "sample_size": 500,
+            "row_height": 3,
+            "density": "compact"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 21,
+        "w": 48,
+        "h": 18
+      }
+    },
+    {
+      "type": "discover_session",
+      "config": {
+        "title": "Delivery lag by host and source",
+        "tabs": [
+          {
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "query": {
+              "language": "kql",
+              "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.code: *)"
+            },
+            "column_order": [
+              "@timestamp",
+              "event.ingested",
+              "event.ingestion_delay_seconds",
+              "host.name",
+              "event.dataset",
+              "event.code",
+              "message"
+            ],
+            "sort": [
+              {
+                "name": "@timestamp",
+                "direction": "desc"
+              }
+            ],
+            "rows_per_page": 25,
+            "sample_size": 500,
+            "row_height": 3,
+            "density": "compact"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 39,
+        "w": 48,
+        "h": 18
+      }
+    },
+    {
+      "type": "discover_session",
+      "config": {
+        "title": "Firewall and PowerShell transcript lines",
+        "tabs": [
+          {
+            "data_source": {
+              "type": "data_view_reference",
+              "ref_id": "range-windows"
+            },
+            "query": {
+              "language": "kql",
+              "expression": "(lab.id.keyword: \"{{LAB_ID}}\") AND (event.dataset: (windows.firewall OR windows.powershell_transcript))"
+            },
+            "column_order": [
+              "@timestamp",
+              "host.name",
+              "event.dataset",
+              "log.file.path",
+              "message"
+            ],
+            "sort": [
+              {
+                "name": "@timestamp",
+                "direction": "desc"
+              }
+            ],
+            "rows_per_page": 25,
+            "sample_size": 500,
+            "row_height": 3,
+            "density": "compact"
+          }
+        ]
+      },
+      "grid": {
+        "x": 0,
+        "y": 57,
+        "w": 48,
+        "h": 18
+      }
+    }
+  ]
+}

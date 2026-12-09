@@ -6,7 +6,7 @@ The catalog reads variables across `.tf` and `.tf.json` files. Terraform remains
 
 The frontend creates controls for scalar variables and JSON editors for structured inputs. Account credentials are separate from lab variables. To add an AWS lab, no frontend changes are needed. A new provider also needs its own credential adapter, preflight checks, worker environment injection and readiness adapter. The current worker is AWS-only.
 
-The quota adapter in `app/capacity.py` currently assumes the standalone lab's single Windows host and collector. A different topology must calculate its own aggregate demand and resource reuse; do not reuse those counts for a multi-endpoint/domain lab. The manifest's `host_first` flag describes Terraform dependencies; setting the flag alone does not enforce ordering. Validate the actual graph when introducing resources. See [AWS readiness](aws-readiness.md).
+The quota adapter in `app/capacity.py` supports the standalone Dedicated Host + collector and the AD lab's three shared-tenancy VMs. The domain path aggregates DC, member and collector vCPUs and accounts for existing/replaced instances. Other topologies must explicitly add their aggregate demand and resource reuse; do not reuse these fixed counts for more endpoints. The manifest's `host_first` flag describes Terraform dependencies; setting the flag alone does not enforce ordering. Validate the actual graph when introducing resources. See [AWS readiness](aws-readiness.md).
 
 ## Lab descriptions and architecture
 
@@ -32,3 +32,5 @@ Keep these boundaries when growing the project:
 The current UI is purposefully single-administrator and single-host. Multi-user RBAC, distributed workers, remote state, managed secret backends, richer nested form widgets, cost estimation and scheduled expiry are future work. Do not mark those capabilities as available until implemented and verified.
 
 For AWS placement dropdowns, declare `source: "aws_regions"` and `source: "aws_availability_zones"` in the corresponding manifest field metadata. The UI discovers account-enabled placement through the authenticated connection API and resets dependent selections on account/region changes. Credentials remain on the server; failed discovery never falls back to static or manual values.
+
+The domain example is `labs/windows-domain`: shared network/instance modules, role-driven Windows bootstrap, per-role S3 readiness and SSM permissions, offline join material, a domain telemetry profile and conditional dashboard templates. Existing standalone snapshots retain their previous behavior. Keep `telemetry_hosts` explicit and add every host to both collector and worker readiness checks.

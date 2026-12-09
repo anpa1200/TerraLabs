@@ -28,7 +28,7 @@ export function setupAwsPlacement({connection, region, zone, defaultRegion, init
       zoneNames = new Set(result.zones.filter(z => z.compatible !== false).map(z => z.name));
       zone.replaceChildren(new Option(zoneNames.size ? 'Choose an availability zone' : 'No compatible standard zones', ''), ...result.zones.map(z => {
         const capacity = {aws_suggested:'AWS suggested',recent_failure:'recent capacity failure',recent_success:'recent allocation succeeded',unknown:'capacity unconfirmed'}[z.capacity?.status];
-        const suffix = z.compatible === false ? (z.dedicated_hosts_supported === false ? 'Dedicated Hosts not supported' : 'not offered: ' + (z.missing_instance_types || []).join(', ')) : capacity;
+        const suffix = z.compatible === false ? (z.dedicated_hosts_supported === false && !result.instance_types?.dc ? 'Dedicated Hosts not supported' : 'not offered: ' + (z.missing_instance_types || []).join(', ')) : capacity;
         const option = new Option(`${z.name} · ${z.id}${suffix ? ' · ' + suffix : ''}`, z.name);
         option.disabled = z.compatible === false; return option;
       }));
@@ -41,7 +41,7 @@ export function setupAwsPlacement({connection, region, zone, defaultRegion, init
       if (savedZone) status.textContent += zone.value ? ' Saved zone restored after fresh compatibility checks.' : ' The saved zone is unavailable for these instance types. Choose another zone.';
       if (result.instance_types) {
         const summary = document.createElement('p'); summary.className = 'muted';
-        summary.textContent = `${zoneNames.size} zones support both ${result.instance_types.windows} (Windows / Dedicated Host) and ${result.instance_types.collector} (ELK). Unsupported zones are disabled. Regional quotas are checked below.`; hints.append(summary);
+        summary.textContent = result.instance_types.dc ? `${zoneNames.size} zones offer DC ${result.instance_types.dc}, endpoint ${result.instance_types.windows} and ELK ${result.instance_types.collector}. Regional On-Demand quotas are checked below; physical capacity is not reserved.` : `${zoneNames.size} zones support both ${result.instance_types.windows} (Windows / Dedicated Host) and ${result.instance_types.collector} (ELK). Unsupported zones are disabled. Regional quotas are checked below.`; hints.append(summary);
       }
       const history = result.capacity_history;
       if (history) {

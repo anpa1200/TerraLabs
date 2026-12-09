@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.catalog import catalog_revision, get_catalog, read_variables, validate_variables
+from app.catalog import catalog_revision, get_catalog, get_lab, read_variables, validate_variables
 from app.security import Redactor
 
 
@@ -110,16 +110,19 @@ def test_typed_null_and_unknown_inputs():
 )
 def test_profile_and_access_validation_rejects_invalid_inputs(variables, overrides):
     with pytest.raises(ValueError):
-        validate_variables(get_catalog()[0], {**variables, **overrides})
+        validate_variables(get_lab("windows-standalone-aws"), {**variables, **overrides})
 
 
 def test_hidden_byol_values_cannot_leak_into_server_deployment(variables):
     with pytest.raises(ValueError, match="not applicable"):
-        validate_variables(get_catalog()[0], {**variables, "windows_profile": "windows-server-2025"})
+        validate_variables(
+            get_lab("windows-standalone-aws"), {**variables, "windows_profile": "windows-server-2025"}
+        )
 
 
 def test_custom_capacity_values_remain_available(variables):
     values = validate_variables(
-        get_catalog()[0], {**variables, "windows_instance_type": "m6i.8xlarge", "collector_disk_gb": 750}
+        get_lab("windows-standalone-aws"),
+        {**variables, "windows_instance_type": "m6i.8xlarge", "collector_disk_gb": 750},
     )
     assert values["windows_instance_type"] == "m6i.8xlarge" and values["collector_disk_gb"] == 750

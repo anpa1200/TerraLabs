@@ -20,7 +20,7 @@ const variables = JSON.parse(fs.readFileSync(path.join(root, 'labs/windows-stand
     await page.goto('http://127.0.0.1:18088');
     await page.getByLabel('Administrator token').fill(token);
     await page.getByRole('button', {name: 'Unlock workspace'}).click();
-    await page.getByRole('link', {name: 'Lab details', exact: true}).click();
+    await page.locator('a[href="#lab/windows-standalone-aws"]').click();
     await page.getByRole('heading', {name: 'Windows endpoint · Standalone', exact: true, level: 1}).waitFor();
     assert(page.url().endsWith('#lab/windows-standalone-aws'));
     await page.screenshot({path: path.join(output, 'lab-guide-overview.png')});

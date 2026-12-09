@@ -4,15 +4,17 @@ export function setupConfigurationQuotas({ui, getSelection, read, post, changed,
   let sequence = 0, currentKey = '', report = null, loading = false, mutating = false, timer, message = '';
   const keyOf = selection => selection ? JSON.stringify(selection) : '';
   const valid = () => !loading && !mutating && Boolean(report?.ready) && currentKey === keyOf(getSelection());
-  const heading = $('h2', {}, 'Dedicated Host & service quotas');
+  const isDomain = () => getSelection()?.lab_id === 'windows-domain-aws';
+  const heading = $('h2', {}, 'AWS capacity & service quotas');
   const status = $('p', {class:'muted', role:'status', 'aria-live':'polite'});
   const content = $('div');
   const refresh = button('Refresh quotas', () => update(true), true);
   const element = $('section', {class:'panel configuration-quotas'}, heading,
-    $('p', {class:'muted'}, 'Checks run for the selected account, region and instance types before you save. An enabled region does not grant Dedicated Host quota.'),
+    $('p', {class:'muted'}, 'Checks run for the selected account, region and instance types before you save. An enabled region does not guarantee sufficient quota or physical capacity.'),
     status, content, refresh);
   function render() {
     content.replaceChildren();
+    heading.textContent = isDomain() ? 'On-Demand quotas · DC + endpoint + ELK' : 'Dedicated Host & service quotas';
     refresh.disabled = !getSelection() || loading || mutating;
     status.className = message ? 'inline-error' : 'muted';
     status.textContent = message || (mutating ? 'Submitting your quota request to AWS…' : loading ? 'Checking applied quotas and current usage…' : !report ? 'Choose an enabled region and valid instance types to check quotas.' : report.ready ? 'Quota checks passed. You can save and generate a plan after completing the form.' : 'Quota checks block saving this lab. Request an increase below, then refresh after AWS applies it.');
@@ -46,7 +48,7 @@ export function setupConfigurationQuotas({ui, getSelection, read, post, changed,
     content.append(cards);
     if (report.quota_result) content.append(notice('Quota request result', `${report.quota_result.message} Request ${report.quota_result.request?.Id || 'unknown'} · ${report.quota_result.request?.Status || 'unknown'}`));
     content.append($('details', {}, $('summary', {}, 'Quota check scope'), $('ul', {class:'muted'}, (report.limitations || []).map(text => $('li', {}, text)))),
-      $('p', {class:'muted'}, 'Planning and deployment recheck quotas and compatibility. Passing these reads does not reserve host capacity or resolve AWS account verification.'));
+      $('p', {class:'muted'}, isDomain() ? 'Planning and deployment recheck all three VM sizes. Passing these reads does not reserve EC2 capacity or resolve AWS account verification.' : 'Planning and deployment recheck quotas and compatibility. Passing these reads does not reserve host capacity or resolve AWS account verification.'));
   }
   async function load(selection, requestSequence) {
     try {

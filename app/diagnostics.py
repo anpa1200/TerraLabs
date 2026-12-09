@@ -128,6 +128,9 @@ def run_debug(session, job, deployment):
                     "windows_profile",
                     "windows_instance_type",
                     "collector_instance_type",
+                    "dc_instance_type",
+                    "domain_name",
+                    "domain_netbios_name",
                 )
             },
         },

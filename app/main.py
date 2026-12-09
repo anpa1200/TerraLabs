@@ -157,6 +157,7 @@ def connection_placement(
     ),
     windows_instance_type: str | None = Query(default=None, pattern=TYPE_PATTERN),
     collector_instance_type: str | None = Query(default=None, pattern=TYPE_PATTERN),
+    dc_instance_type: str | None = Query(default=None, pattern=TYPE_PATTERN),
 ):
     with Session.begin() as s:
         connection = s.scalar(select(Connection).where(Connection.id == connection_id).with_for_update())
@@ -165,7 +166,12 @@ def connection_placement(
         credentials = decrypt(connection.credentials)
         try:
             result = discover_placement(
-                credentials, connection.account, region, windows_instance_type, collector_instance_type
+                credentials,
+                connection.account,
+                region,
+                windows_instance_type,
+                collector_instance_type,
+                **({"dc_instance_type": dc_instance_type} if dc_instance_type else {}),
             )
         except AccountMismatch as error:
             raise HTTPException(409, str(error)) from None
@@ -224,13 +230,17 @@ def configuration_quotas(
     aws_region: str = Query(pattern=REGION_PATTERN, max_length=40),
     windows_instance_type: str = Query(pattern=TYPE_PATTERN),
     collector_instance_type: str = Query(pattern=TYPE_PATTERN),
-    lab_id: Literal["windows-standalone-aws"] = "windows-standalone-aws",
+    lab_id: Literal["windows-standalone-aws", "windows-domain-aws"] = "windows-standalone-aws",
+    dc_instance_type: str | None = Query(default=None, pattern=TYPE_PATTERN),
 ):
+    if (lab_id == "windows-domain-aws") != bool(dc_instance_type):
+        raise HTTPException(422, "Specify a DC instance type only for the Active Directory lab")
     selection = CapacitySelection(
         lab_id=lab_id,
         aws_region=aws_region,
         windows_instance_type=windows_instance_type,
         collector_instance_type=collector_instance_type,
+        dc_instance_type=dc_instance_type,
     )
     return configured_quotas(connection_id, selection)
 
@@ -343,7 +353,7 @@ def deployment(deployment_id: str):
             "source_deployment_id": reusable.source_deployment_id if reusable else None,
         }
         result["cloud_activity_recorded"] = cloud_evidence(s, d, cleanup)
-        if d.lab_id == "windows-standalone-aws":
+        if d.lab_id in {"windows-standalone-aws", "windows-domain-aws"}:
             result["windows_profile"] = (
                 decrypt(d.variables).get("windows_profile")
                 or (cleanup.inventory.get("windows_profile") if cleanup else None)
@@ -353,7 +363,9 @@ def deployment(deployment_id: str):
             external_host = bool(decrypt(d.variables).get("dedicated_host_id")) or bool(
                 cleanup and any(r["kind"] == "Dedicated Host" for r in cleanup.inventory.get("retained", []))
             )
-            result["dedicated_host_ownership"] = "external" if external_host else "deployment"
+            result["dedicated_host_ownership"] = (
+                "none" if d.lab_id == "windows-domain-aws" else "external" if external_host else "deployment"
+            )
         result["cleanup"] = (
             {
                 "report": cleanup.report,
@@ -418,10 +430,10 @@ def enqueue(deployment_id: str, body: Operation):
             d = s.get(Deployment, deployment_id)
             if not d:
                 raise HTTPException(404, "Deployment not found")
-            if (
-                body.operation in {"check-prerequisites", "request-quota"}
-                and d.lab_id != "windows-standalone-aws"
-            ):
+            if body.operation in {"check-prerequisites", "request-quota"} and d.lab_id not in {
+                "windows-standalone-aws",
+                "windows-domain-aws",
+            }:
                 raise HTTPException(422, "This configuration has no AWS readiness adapter")
             if body.operation == "request-quota" and (body.quota_key is None or body.desired_value is None):
                 raise HTTPException(422, "Choose the quota and the desired new total limit")

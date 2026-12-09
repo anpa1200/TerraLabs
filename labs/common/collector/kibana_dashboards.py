@@ -11,10 +11,11 @@ TEMPLATES = ("windows-security", "common-attack-behaviors")
 DATA_VIEW_ID = "range-windows"
 
 
-def dashboard_ids(lab_id):
+def dashboard_ids(lab_id, profile=None):
     if not isinstance(lab_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", lab_id):
         raise ValueError("A valid lab_id is required to scope Kibana dashboards")
-    return {key: str(uuid.uuid5(uuid.NAMESPACE_URL, f"terralabs:{lab_id}:{key}")) for key in TEMPLATES}
+    templates = TEMPLATES + (("active-directory", "domain-telemetry") if profile == "domain" else ())
+    return {key: str(uuid.uuid5(uuid.NAMESPACE_URL, f"terralabs:{lab_id}:{key}")) for key in templates}
 
 
 def _rison(value):
@@ -45,8 +46,8 @@ def discover_link(expression):
     )
 
 
-def definitions(lab_id):
-    identifiers = dashboard_ids(lab_id)
+def definitions(lab_id, profile=None):
+    identifiers = dashboard_ids(lab_id, profile)
     tokens = {
         "{{LAB_ID}}": lab_id,
         "{{SECURITY_DASHBOARD_ID}}": identifiers[TEMPLATES[0]],
@@ -94,10 +95,10 @@ def _get_dashboard(request, identifier):
     return result["data"]
 
 
-def ensure_dashboards(request, lab_id):
+def ensure_dashboards(request, lab_id, profile=None):
     """Create missing baselines; retries never replace an existing user's edits."""
     reports = []
-    for identifier, definition in definitions(lab_id).items():
+    for identifier, definition in definitions(lab_id, profile).items():
         existing = _get_dashboard(request, identifier)
         created = existing is None
         if created:
@@ -116,9 +117,9 @@ def ensure_dashboards(request, lab_id):
     return reports
 
 
-def dashboard_status(request, lab_id):
+def dashboard_status(request, lab_id, profile=None):
     reports = []
-    for identifier in dashboard_ids(lab_id).values():
+    for identifier in dashboard_ids(lab_id, profile).values():
         data = _get_dashboard(request, identifier)
         reports.append(
             {
